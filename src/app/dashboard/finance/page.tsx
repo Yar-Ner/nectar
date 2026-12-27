@@ -1,5 +1,6 @@
-import { apiFetch } from "@/lib/auth";
 "use client";
+
+import { apiFetch } from "@/lib/auth";
 
 import { useEffect, useState } from "react";
 import { formatDate, formatMoney } from "@/lib/utils";

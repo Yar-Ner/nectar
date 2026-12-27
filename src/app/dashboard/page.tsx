@@ -1,6 +1,7 @@
+"use client";
+
 import SchoolPulse from "@/components/SchoolPulse";
 import { apiFetch } from "@/lib/auth";
-"use client";
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";

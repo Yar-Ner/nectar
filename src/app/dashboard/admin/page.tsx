@@ -1,5 +1,6 @@
-import { apiFetch } from "@/lib/auth";
 "use client";
+
+import { apiFetch } from "@/lib/auth";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
