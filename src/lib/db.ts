@@ -325,12 +325,12 @@ async function ensureDB(): Promise<void> {
     /* ok */
   }
   try {
-    const raw = await fs.readFile(DATA_PATH, "utf-8");
+    const raw = await fs.readFile(/*turbopackIgnore: true*/ DATA_PATH, "utf-8");
     memory = migrate(JSON.parse(raw));
   } catch {
     memory = migrate(JSON.parse(JSON.stringify(defaultDB)));
     try {
-      await fs.writeFile(DATA_PATH, JSON.stringify(memory, null, 2), "utf-8");
+      await fs.writeFile(/*turbopackIgnore: true*/ DATA_PATH, JSON.stringify(memory, null, 2), "utf-8");
     } catch {
       /* memory only */
     }
@@ -347,7 +347,7 @@ export async function writeDB(db: DB): Promise<void> {
   writeQueue = writeQueue.then(async () => {
     try {
       await fs.mkdir(path.dirname(DATA_PATH), { recursive: true });
-      await fs.writeFile(DATA_PATH, JSON.stringify(db, null, 2), "utf-8");
+      await fs.writeFile(/*turbopackIgnore: true*/ DATA_PATH, JSON.stringify(db, null, 2), "utf-8");
     } catch (e) {
       console.error("writeDB fs failed", e);
     }

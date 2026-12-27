@@ -43,10 +43,19 @@ export async function POST(req: NextRequest) {
   if (publish && result.assigned.length) {
     for (const a of result.assigned) {
       db.lessons.push({
-        id: a.id, studentId: a.studentId, tutorId: a.tutorId, startsAt: a.startUtc, endAt: a.endUtc,
+        id: a.id,
+        schoolId: "school-1",
+        studentId: a.studentId,
+        tutorId: a.tutorId,
+        startsAt: a.startUtc,
+        endAt: a.endUtc,
         durationMin: Math.round((new Date(a.endUtc).getTime() - new Date(a.startUtc).getTime()) / 60000),
-        subject: a.subject, format: a.format, roomId: a.roomId, status: "planned",
-        scheduleRunId: a.scheduleRunId, createdAt: new Date().toISOString(),
+        subject: a.subject,
+        format: a.format,
+        roomId: a.roomId,
+        status: "planned",
+        scheduleRunId: a.scheduleRunId,
+        createdAt: new Date().toISOString(),
       });
     }
     db.auditLogs = db.auditLogs || [];
