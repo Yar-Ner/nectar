@@ -1,16 +1,17 @@
-export type Role = "tutor" | "student" | "admin";
+export type Role = "tutor" | "student" | "admin" | "director";
 export type StudentStatus = "active" | "paused" | "archived";
 export type LeadStatus = "new" | "in_progress" | "converted" | "rejected";
-export type LessonStatus = "planned" | "completed" | "cancelled" | "rescheduled";
-export type LessonFormat = "online" | "offline";
+export type LessonStatus = "planned" | "completed" | "cancelled" | "rescheduled" | "no_show" | "draft";
+export type LessonFormat = "online" | "offline" | "hybrid";
 export type HomeworkStatus = "assigned" | "submitted" | "reviewed";
 
 export interface User {
   id: string;
   email: string;
-  password: string; // plain for demo only
+  password: string;
   role: Role;
   name: string;
+  timezone?: string;
   createdAt: string;
 }
 
@@ -28,6 +29,7 @@ export interface Student {
   notes?: string;
   userId?: string;
   leadId?: string;
+  preferredFormat?: LessonFormat;
   createdAt: string;
   updatedAt: string;
 }
@@ -40,6 +42,8 @@ export interface Lead {
   about?: string;
   subject?: string;
   status: LeadStatus;
+  preferredFormat?: LessonFormat;
+  availabilityNote?: string;
   convertedStudentId?: string;
   createdAt: string;
 }
@@ -47,13 +51,17 @@ export interface Lead {
 export interface Lesson {
   id: string;
   studentId: string;
+  tutorId?: string;
   startsAt: string;
   durationMin: number;
+  endAt?: string;
   subject: string;
   format: LessonFormat;
   meetingUrl?: string;
+  roomId?: string;
   status: LessonStatus;
   comment?: string;
+  scheduleRunId?: string;
   createdAt: string;
 }
 
@@ -63,6 +71,8 @@ export interface Message {
   senderId: string;
   senderRole: Role;
   body: string;
+  attachmentUrl?: string;
+  attachmentType?: "image" | "video" | "audio" | "file";
   isRead: boolean;
   createdAt: string;
 }
@@ -79,7 +89,8 @@ export interface Material {
   title: string;
   description?: string;
   fileUrl?: string;
-  studentIds: string[]; // empty = all
+  fileName?: string;
+  studentIds: string[];
   createdAt: string;
 }
 
@@ -93,7 +104,15 @@ export interface Homework {
   status: HomeworkStatus;
   feedback?: string;
   grade?: string;
+  /** Text answer from student */
   submission?: string;
+  /** File attached by tutor to the assignment */
+  assignmentFileUrl?: string;
+  assignmentFileName?: string;
+  /** File submitted by student */
+  submissionFileUrl?: string;
+  submissionFileName?: string;
+  submittedAt?: string;
   createdAt: string;
 }
 
@@ -118,6 +137,92 @@ export interface Payment {
   createdAt: string;
 }
 
+export interface Room {
+  id: string;
+  name: string;
+  capacity: number;
+  location?: string;
+  equipment: string[];
+  active: boolean;
+}
+
+export interface AvailabilitySlot {
+  id: string;
+  ownerId: string;
+  ownerType: "tutor" | "student";
+  timezone: string;
+  weekday: number;
+  startHm: string;
+  endHm: string;
+}
+
+export interface Unavailability {
+  id: string;
+  ownerId: string;
+  startUtc: string;
+  endUtc: string;
+  reason?: string;
+}
+
+export interface StudentApplication {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  subject: string;
+  format: LessonFormat;
+  durationMin: number;
+  frequencyPerWeek: number;
+  goals?: string;
+  availability: Array<{ weekday: number; startHm: string; endHm: string }>;
+  status: "new" | "approved" | "rejected" | "imported";
+  studentId?: string;
+  createdAt: string;
+}
+
+export interface TutorApplication {
+  id: string;
+  name: string;
+  email: string;
+  subjects: string[];
+  bio?: string;
+  status: "pending" | "approved" | "rejected";
+  rate?: number;
+  createdAt: string;
+}
+
+export interface SessionFeedback {
+  id: string;
+  lessonId: string;
+  rating?: number;
+  progressNote?: string;
+  homework?: string;
+  noteForParent?: string;
+  noteForAdmin?: string;
+  createdAt: string;
+}
+
+export interface LedgerEntry {
+  id: string;
+  studentId: string;
+  packageId: string;
+  lessonId: string;
+  type: "debit" | "credit" | "hold" | "release";
+  amountLessons: number;
+  createdAt: string;
+  idempotencyKey: string;
+}
+
+export interface AuditLog {
+  id: string;
+  actorId: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  meta?: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface DB {
   users: User[];
   students: Student[];
@@ -129,4 +234,12 @@ export interface DB {
   homeworks: Homework[];
   packages: Package[];
   payments: Payment[];
+  rooms: Room[];
+  availability: AvailabilitySlot[];
+  unavailability: Unavailability[];
+  studentApplications: StudentApplication[];
+  tutorApplications: TutorApplication[];
+  sessionFeedback: SessionFeedback[];
+  ledger: LedgerEntry[];
+  auditLogs: AuditLog[];
 }

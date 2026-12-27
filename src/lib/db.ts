@@ -4,7 +4,7 @@ import type { DB } from "./types";
 
 const DATA_PATH = path.join(process.cwd(), "data", "db.json");
 
-const defaultDB: DB = {
+const defaultDB: any = {
   users: [
     {
       id: "tutor-1",
@@ -246,20 +246,63 @@ const defaultDB: DB = {
   ],
 };
 
+function migrate(db: any): DB {
+  const empty = {
+    rooms: [] as any[],
+    availability: [] as any[],
+    unavailability: [] as any[],
+    studentApplications: [] as any[],
+    tutorApplications: [] as any[],
+    sessionFeedback: [] as any[],
+    ledger: [] as any[],
+    auditLogs: [] as any[],
+  };
+  const merged = { ...empty, ...db };
+  if (!merged.rooms?.length) {
+    merged.rooms = [
+      { id: "room-1", name: "Кабинет 101", capacity: 6, location: "1 этаж", equipment: ["доска", "проектор"], active: true },
+      { id: "room-2", name: "Кабинет 203", capacity: 4, location: "2 этаж", equipment: ["доска"], active: true },
+    ];
+  }
+  if (!merged.availability?.length) {
+    // Mon-Fri 9-18 tutor, student sample
+    const mk = (ownerId: string, ownerType: string, weekday: number, startHm: string, endHm: string) => ({
+      id: `av-${ownerId}-${weekday}-${startHm}`,
+      ownerId,
+      ownerType,
+      timezone: "Europe/Moscow",
+      weekday,
+      startHm,
+      endHm,
+    });
+    merged.availability = [];
+    for (let d = 0; d < 5; d++) {
+      merged.availability.push(mk("tutor-1", "tutor", d, "09:00", "18:00"));
+      merged.availability.push(mk("stu-1", "student", d, "10:00", "17:00"));
+    }
+  }
+  for (const key of Object.keys(empty)) {
+    if (!Array.isArray(merged[key])) merged[key] = [];
+  }
+  return merged as DB;
+}
+
 async function ensureDB(): Promise<void> {
   const dir = path.dirname(DATA_PATH);
   await fs.mkdir(dir, { recursive: true });
   try {
     await fs.access(DATA_PATH);
   } catch {
-    await fs.writeFile(DATA_PATH, JSON.stringify(defaultDB, null, 2), "utf-8");
+    const seed = migrate(defaultDB as any);
+    await fs.writeFile(DATA_PATH, JSON.stringify(seed, null, 2), "utf-8");
   }
 }
 
 export async function readDB(): Promise<DB> {
   await ensureDB();
   const raw = await fs.readFile(DATA_PATH, "utf-8");
-  return JSON.parse(raw) as DB;
+  const db = migrate(JSON.parse(raw));
+  return db;
 }
 
 export async function writeDB(db: DB): Promise<void> {

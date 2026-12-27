@@ -60,11 +60,33 @@ export default function SchedulePage() {
   }
 
   async function setStatus(id: string, status: string, commentText?: string) {
-    await fetch("/api/lessons", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status, comment: commentText }),
-    });
+    // Critical path: completed / cancelled / no_show go through idempotent complete API
+    if (status === "completed" || status === "cancelled" || status === "no_show") {
+      const res = await fetch("/api/lessons/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lessonId: id,
+          status,
+          comment: commentText,
+          feedback:
+            status === "completed" && commentText
+              ? { progressNote: commentText }
+              : undefined,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "Не удалось обновить занятие");
+        return;
+      }
+    } else {
+      await fetch("/api/lessons", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status, comment: commentText }),
+      });
+    }
     setCompleteId(null);
     setComment("");
     load();
@@ -275,7 +297,7 @@ export default function SchedulePage() {
               placeholder="Комментарий к занятию..."
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
             />
-            <div className="mt-4 flex gap-3">
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <button
                 onClick={() => {
                   setCompleteId(null);
@@ -286,10 +308,16 @@ export default function SchedulePage() {
                 Отмена
               </button>
               <button
+                onClick={() => setStatus(completeId, "no_show", comment || undefined)}
+                className="flex-1 rounded-lg bg-amber-100 py-2 text-sm font-medium text-amber-800"
+              >
+                Неявка
+              </button>
+              <button
                 onClick={() => setStatus(completeId, "completed", comment || undefined)}
                 className="flex-1 rounded-lg bg-emerald-600 py-2 text-sm font-medium text-white"
               >
-                Сохранить
+                Проведено
               </button>
             </div>
           </div>

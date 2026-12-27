@@ -6,7 +6,7 @@ import { saveSession } from "@/lib/auth";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("tutor@demo.ru");
-  const [password, setPassword] = useState("demo123");
+  const [password, setPassword] = useState("demo123 · ученик: anna@demo.ru / demo123");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 

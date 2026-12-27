@@ -87,9 +87,9 @@ export default function Home() {
                   </div>
                   <div className="space-y-3">
                     {[
-                      { time: "10:00", name: "Анна К.", subject: "Математика", status: "online" },
-                      { time: "12:30", name: "Максим П.", subject: "Физика", status: "offline" },
-                      { time: "16:00", name: "Елена С.", subject: "Английский", status: "online" },
+                      { time: "10:00", name: "Ученик", subject: "Математика", status: "online" },
+                      { time: "12:30", name: "Ученик", subject: "Физика", status: "offline" },
+                      { time: "16:00", name: "Ученик", subject: "Английский", status: "online" },
                     ].map((lesson) => (
                       <div
                         key={lesson.time}

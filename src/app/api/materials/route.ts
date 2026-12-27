@@ -19,6 +19,8 @@ export async function POST(req: NextRequest) {
       description: body.description,
       dueAt: body.dueAt,
       status: "assigned",
+      assignmentFileUrl: body.assignmentFileUrl,
+      assignmentFileName: body.assignmentFileName,
       createdAt: new Date().toISOString(),
     };
     db.homeworks.unshift(hw);
@@ -30,6 +32,7 @@ export async function POST(req: NextRequest) {
     title: body.title,
     description: body.description,
     fileUrl: body.fileUrl,
+    fileName: body.fileName,
     studentIds: body.studentIds || [],
     createdAt: new Date().toISOString(),
   };
@@ -44,9 +47,35 @@ export async function PATCH(req: NextRequest) {
   if (body.type === "homework") {
     const idx = db.homeworks.findIndex((h) => h.id === body.id);
     if (idx === -1) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    db.homeworks[idx] = { ...db.homeworks[idx], ...body };
+    const prev = db.homeworks[idx];
+    const next: Homework = { ...prev };
+
+    if (body.action === "submit") {
+      next.status = "submitted";
+      next.submission = body.submission ?? prev.submission;
+      next.submissionFileUrl = body.submissionFileUrl ?? prev.submissionFileUrl;
+      next.submissionFileName = body.submissionFileName ?? prev.submissionFileName;
+      next.submittedAt = new Date().toISOString();
+    } else if (body.action === "review") {
+      next.status = "reviewed";
+      next.feedback = body.feedback;
+      next.grade = body.grade;
+    } else {
+      Object.assign(next, body);
+      delete (next as any).type;
+      delete (next as any).action;
+    }
+
+    db.homeworks[idx] = next;
     await writeDB(db);
-    return NextResponse.json(db.homeworks[idx]);
+    return NextResponse.json(next);
+  }
+  if (body.type === "material") {
+    const idx = db.materials.findIndex((m) => m.id === body.id);
+    if (idx === -1) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    db.materials[idx] = { ...db.materials[idx], ...body };
+    await writeDB(db);
+    return NextResponse.json(db.materials[idx]);
   }
   return NextResponse.json({ error: "Unknown type" }, { status: 400 });
 }

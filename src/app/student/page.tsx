@@ -1,10 +1,63 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { getSession, clearSession, type SessionUser } from "@/lib/auth";
 import { formatTime, formatDate, statusLabels, statusColors } from "@/lib/utils";
+import { uploadFile } from "@/lib/upload";
 import type { Lesson, Homework, Material, Package, Student } from "@/lib/types";
+
+type BlockId =
+  | "package"
+  | "stats"
+  | "schedule"
+  | "upcoming"
+  | "homework"
+  | "materials"
+  | "history";
+
+const ALL_BLOCKS: { id: BlockId; label: string; description: string }[] = [
+  { id: "package", label: "Абонемент", description: "Остаток занятий" },
+  { id: "stats", label: "Сводка", description: "Числа: уроки, ДЗ, материалы" },
+  { id: "schedule", label: "Расписание дня", description: "Горизонтальная шкала на выбранный день" },
+  { id: "upcoming", label: "Ближайшие занятия", description: "Список предстоящих уроков" },
+  { id: "homework", label: "Домашние задания", description: "Активные и сданные ДЗ" },
+  { id: "materials", label: "Материалы", description: "Файлы и конспекты" },
+  { id: "history", label: "Прошедшие занятия", description: "История и статусы" },
+];
+
+const DEFAULT_BLOCKS: BlockId[] = [
+  "package",
+  "stats",
+  "schedule",
+  "upcoming",
+  "homework",
+  "materials",
+];
+
+const STORAGE_KEY = "student-dashboard-blocks-v1";
+
+const DAY_START_H = 8;
+const DAY_END_H = 21;
+const TOTAL_MIN = (DAY_END_H - DAY_START_H) * 60;
+
+function loadBlocks(): BlockId[] {
+  if (typeof window === "undefined") return DEFAULT_BLOCKS;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_BLOCKS;
+    const parsed = JSON.parse(raw) as BlockId[];
+    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_BLOCKS;
+    return parsed.filter((id) => ALL_BLOCKS.some((b) => b.id === id));
+  } catch {
+    return DEFAULT_BLOCKS;
+  }
+}
+
+function lessonStartMin(iso: string): number {
+  const d = new Date(iso);
+  return d.getHours() * 60 + d.getMinutes();
+}
 
 export default function StudentPortal() {
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -15,6 +68,17 @@ export default function StudentPortal() {
   const [materials, setMaterials] = useState<Material[]>([]);
   const [packages, setPackages] = useState<Package[]>([]);
   const [loading, setLoading] = useState(true);
+  const [blocks, setBlocks] = useState<BlockId[]>(DEFAULT_BLOCKS);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dayOffset, setDayOffset] = useState(0);
+  const [submitHwId, setSubmitHwId] = useState<string | null>(null);
+  const [submitText, setSubmitText] = useState("");
+  const [submitFile, setSubmitFile] = useState<File | null>(null);
+  const [submitBusy, setSubmitBusy] = useState(false);
+
+  useEffect(() => {
+    setBlocks(loadBlocks());
+  }, []);
 
   useEffect(() => {
     const s = getSession();
@@ -40,25 +104,152 @@ export default function StudentPortal() {
       setStudentId(st.id);
       setStudentName(st.fullName);
       setLessons(les.filter((l: Lesson) => l.studentId === st.id));
-      setHomeworks(mat.homeworks.filter((h: Homework) => h.studentId === st.id));
+      setHomeworks(
+        (mat.homeworks || []).filter((h: Homework) => h.studentId === st.id)
+      );
       setMaterials(
-        mat.materials.filter(
-          (m: Material) => m.studentIds.length === 0 || m.studentIds.includes(st.id)
+        (mat.materials || []).filter(
+          (m: Material) =>
+            !m.studentIds?.length || m.studentIds.includes(st.id)
         )
       );
-      setPackages(pay.packages.filter((p: Package) => p.studentId === st.id));
+      setPackages(
+        (pay.packages || []).filter((p: Package) => p.studentId === st.id)
+      );
       setLoading(false);
     });
   }, []);
 
-  const upcoming = lessons
-    .filter((l) => l.status === "planned" && new Date(l.startsAt) >= new Date(Date.now() - 3600000))
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  function saveBlocks(next: BlockId[]) {
+    setBlocks(next);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  }
+
+  function toggleBlock(id: BlockId) {
+    if (blocks.includes(id)) {
+      if (blocks.length === 1) return;
+      saveBlocks(blocks.filter((b) => b !== id));
+    } else {
+      saveBlocks([...blocks, id]);
+    }
+  }
+
+  function moveBlock(id: BlockId, dir: -1 | 1) {
+    const idx = blocks.indexOf(id);
+    if (idx < 0) return;
+    const next = [...blocks];
+    const j = idx + dir;
+    if (j < 0 || j >= next.length) return;
+    [next[idx], next[j]] = [next[j], next[idx]];
+    saveBlocks(next);
+  }
+
+  const viewDate = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + dayOffset);
+    return d;
+  }, [dayOffset]);
+
+  const dayLessons = useMemo(() => {
+    return lessons
+      .filter((l) => {
+        const d = new Date(l.startsAt);
+        return (
+          d.getFullYear() === viewDate.getFullYear() &&
+          d.getMonth() === viewDate.getMonth() &&
+          d.getDate() === viewDate.getDate() &&
+          l.status !== "cancelled"
+        );
+      })
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  }, [lessons, viewDate]);
+
+  const upcoming = useMemo(
+    () =>
+      lessons
+        .filter(
+          (l) =>
+            l.status === "planned" &&
+            new Date(l.startsAt) >= new Date(Date.now() - 3600000)
+        )
+        .sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+    [lessons]
+  );
+
+  const history = useMemo(
+    () =>
+      lessons
+        .filter((l) => l.status === "completed" || l.status === "no_show")
+        .sort((a, b) => b.startsAt.localeCompare(a.startsAt))
+        .slice(0, 10),
+    [lessons]
+  );
+
   const pkg = packages.find((p) => p.lessonsLeft > 0) || packages[0];
+  const openHw = homeworks.filter((h) => h.status === "assigned").length;
+  const hours = useMemo(() => {
+    const list: number[] = [];
+    for (let h = DAY_START_H; h <= DAY_END_H; h++) list.push(h);
+    return list;
+  }, []);
+
+  const dateTitle = viewDate.toLocaleDateString("ru-RU", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+
+
+  async function submitHomework() {
+    if (!submitHwId) return;
+    setSubmitBusy(true);
+    try {
+      let submissionFileUrl: string | undefined;
+      let submissionFileName: string | undefined;
+      if (submitFile) {
+        const up = await uploadFile(submitFile);
+        submissionFileUrl = up.url;
+        submissionFileName = up.fileName;
+      }
+      if (!submitText.trim() && !submissionFileUrl) {
+        alert("Добавьте текст или файл");
+        return;
+      }
+      await fetch("/api/materials", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "homework",
+          id: submitHwId,
+          action: "submit",
+          submission: submitText.trim() || undefined,
+          submissionFileUrl,
+          submissionFileName,
+        }),
+      });
+      // refresh homeworks
+      const mat = await fetch("/api/materials").then((r) => r.json());
+      if (studentId) {
+        setHomeworks(
+          (mat.homeworks || []).filter((h: Homework) => h.studentId === studentId)
+        );
+      }
+      setSubmitHwId(null);
+      setSubmitText("");
+      setSubmitFile(null);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка отправки");
+    } finally {
+      setSubmitBusy(false);
+    }
+  }
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-slate-400">Загрузка...</div>
+      <div className="flex min-h-screen items-center justify-center text-slate-400">
+        Загрузка...
+      </div>
     );
   }
 
@@ -72,8 +263,30 @@ export default function StudentPortal() {
             </span>
             Кабинет ученика
           </div>
-          <div className="flex items-center gap-3 text-sm">
-            <span className="text-slate-500">{studentName || user?.name}</span>
+          <div className="flex items-center gap-2 text-sm sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 sm:inline-flex"
+              title="Блоки на главной"
+            >
+              ⧉ Блоки
+            </button>
+            <Link
+              href="/student/settings"
+              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              ⚙️ Профиль
+            </Link>
+            <Link
+              href="/student/chats"
+              className="rounded-lg bg-[var(--color-primary-soft)] px-3 py-1.5 font-medium text-[var(--color-primary)] hover:opacity-90"
+            >
+              💬 Чат
+            </Link>
+            <span className="hidden text-slate-500 sm:inline">
+              {studentName || user?.name}
+            </span>
             <button
               onClick={() => {
                 clearSession();
@@ -87,102 +300,398 @@ export default function StudentPortal() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-8 px-4 py-8">
+      <main className="mx-auto max-w-4xl space-y-6 px-4 py-8">
         {!studentId && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-800">
             Профиль ученика не привязан к этому аккаунту. Обратитесь к репетитору.
           </div>
         )}
 
-        {pkg && (
-          <div className="rounded-xl border border-blue-200 bg-blue-50 p-5">
-            <div className="text-sm text-blue-700">Абонемент</div>
-            <div className="mt-1 text-2xl font-bold text-blue-900">
-              Осталось {pkg.lessonsLeft} из {pkg.lessonsTotal} занятий
-            </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-blue-200">
+        {blocks.map((id) => {
+          if (id === "package" && pkg) {
+            return (
               <div
-                className="h-full rounded-full bg-blue-600"
-                style={{ width: `${(pkg.lessonsLeft / pkg.lessonsTotal) * 100}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        <section>
-          <h2 className="mb-3 text-lg font-bold text-slate-900">Ближайшие занятия</h2>
-          <div className="space-y-2">
-            {upcoming.length === 0 && (
-              <p className="text-sm text-slate-400">Нет запланированных занятий</p>
-            )}
-            {upcoming.map((l) => (
-              <div
-                key={l.id}
-                className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white px-5 py-3"
+                key={id}
+                className="rounded-xl border border-blue-200 bg-blue-50 p-5"
               >
-                <div className="text-center">
-                  <div className="text-lg font-bold">{formatTime(l.startsAt)}</div>
-                  <div className="text-xs text-slate-400">{formatDate(l.startsAt)}</div>
-                </div>
-                <div className="flex-1">
-                  <div className="font-medium">{l.subject}</div>
-                  <div className="text-sm text-slate-500">
-                    {statusLabels[l.format]} · {l.durationMin} мин
-                  </div>
-                </div>
-                {l.meetingUrl && (
-                  <a
-                    href={l.meetingUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
-                  >
-                    Подключиться
-                  </a>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section>
-          <h2 className="mb-3 text-lg font-bold text-slate-900">Домашние задания</h2>
-          <div className="space-y-2">
-            {homeworks.length === 0 && <p className="text-sm text-slate-400">Нет заданий</p>}
-            {homeworks.map((h) => (
-              <div key={h.id} className="rounded-xl border border-slate-200 bg-white px-5 py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{h.title}</span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusColors[h.status]}`}
-                  >
-                    {statusLabels[h.status]}
+                <div className="text-sm text-blue-700">Абонемент</div>
+                <div className="mt-1 text-2xl font-bold text-blue-900">
+                  {pkg.lessonsLeft}{" "}
+                  <span className="text-base font-medium text-blue-600">
+                    из {pkg.lessonsTotal} занятий
                   </span>
                 </div>
-                {h.description && <p className="mt-1 text-sm text-slate-500">{h.description}</p>}
-                {h.dueAt && (
-                  <div className="mt-1 text-xs text-slate-400">Срок: {formatDate(h.dueAt)}</div>
-                )}
-                {h.feedback && (
-                  <div className="mt-2 text-sm text-emerald-600">Обратная связь: {h.feedback}</div>
+                {pkg.validUntil && (
+                  <div className="mt-1 text-xs text-blue-600">
+                    действует до {formatDate(pkg.validUntil)}
+                  </div>
                 )}
               </div>
-            ))}
-          </div>
-        </section>
+            );
+          }
+          if (id === "package" && !pkg) {
+            return (
+              <div
+                key={id}
+                className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500"
+              >
+                Активного абонемента нет
+              </div>
+            );
+          }
 
-        <section>
-          <h2 className="mb-3 text-lg font-bold text-slate-900">Материалы</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {materials.length === 0 && <p className="text-sm text-slate-400">Нет материалов</p>}
-            {materials.map((m) => (
-              <div key={m.id} className="rounded-xl border border-slate-200 bg-white p-4">
-                <div className="font-medium">{m.title}</div>
-                {m.description && <p className="mt-1 text-sm text-slate-500">{m.description}</p>}
+          if (id === "stats") {
+            return (
+              <div key={id} className="grid gap-3 sm:grid-cols-3">
+                {[
+                  { label: "Ближайших занятий", value: upcoming.length },
+                  { label: "Открытых ДЗ", value: openHw },
+                  { label: "Материалов", value: materials.length },
+                ].map((s) => (
+                  <div
+                    key={s.label}
+                    className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+                  >
+                    <div className="text-2xl font-bold text-slate-900">{s.value}</div>
+                    <div className="mt-1 text-sm text-slate-500">{s.label}</div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </section>
+            );
+          }
+
+          if (id === "schedule") {
+            return (
+              <div
+                key={id}
+                className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+                  <div>
+                    <h2 className="font-semibold text-slate-900">Моё расписание</h2>
+                    <p className="text-xs capitalize text-slate-500">{dateTitle}</p>
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setDayOffset((o) => o - 1)}
+                      className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
+                    >
+                      ←
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDayOffset(0)}
+                      className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
+                    >
+                      Сегодня
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDayOffset((o) => o + 1)}
+                      className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
+                    >
+                      →
+                    </button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto p-4">
+                  <div className="min-w-[640px]">
+                    <div className="relative mb-2 flex h-5 text-[10px] text-slate-400">
+                      {hours.map((h) => {
+                        const left = ((h - DAY_START_H) * 60) / TOTAL_MIN;
+                        return (
+                          <div
+                            key={h}
+                            className="absolute -translate-x-1/2"
+                            style={{ left: `${left * 100}%` }}
+                          >
+                            {String(h).padStart(2, "0")}:00
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="relative h-24 rounded-lg bg-slate-50 ring-1 ring-slate-100">
+                      {hours.map((h) => {
+                        const left = ((h - DAY_START_H) * 60) / TOTAL_MIN;
+                        return (
+                          <div
+                            key={h}
+                            className="absolute top-0 bottom-0 w-px bg-slate-200/80"
+                            style={{ left: `${left * 100}%` }}
+                          />
+                        );
+                      })}
+                      {dayOffset === 0 &&
+                        (() => {
+                          const now = new Date();
+                          const m = now.getHours() * 60 + now.getMinutes();
+                          if (m < DAY_START_H * 60 || m > DAY_END_H * 60) return null;
+                          const left = (m - DAY_START_H * 60) / TOTAL_MIN;
+                          return (
+                            <div
+                              className="absolute top-0 bottom-0 z-20 w-0.5 bg-red-500"
+                              style={{ left: `${left * 100}%` }}
+                            />
+                          );
+                        })()}
+                      {dayLessons.length === 0 && (
+                        <div className="flex h-full items-center justify-center text-sm text-slate-400">
+                          Нет занятий в этот день
+                        </div>
+                      )}
+                      {dayLessons.map((l, i) => {
+                        const start = lessonStartMin(l.startsAt);
+                        const dur = l.durationMin || 60;
+                        const leftMin = Math.max(start, DAY_START_H * 60);
+                        const endMin = Math.min(start + dur, DAY_END_H * 60);
+                        if (endMin <= DAY_START_H * 60 || leftMin >= DAY_END_H * 60)
+                          return null;
+                        const left = (leftMin - DAY_START_H * 60) / TOTAL_MIN;
+                        const width = (endMin - leftMin) / TOTAL_MIN;
+                        const colors = [
+                          "bg-blue-500",
+                          "bg-violet-500",
+                          "bg-emerald-500",
+                          "bg-amber-500",
+                        ];
+                        return (
+                          <div
+                            key={l.id}
+                            className={`absolute z-10 overflow-hidden rounded-md px-2 py-1 text-white shadow-sm ${colors[i % colors.length]}`}
+                            style={{
+                              left: `${left * 100}%`,
+                              width: `${Math.max(width * 100, 5)}%`,
+                              top: 16 + (i % 2) * 32,
+                              height: 28,
+                            }}
+                            title={`${formatTime(l.startsAt)} · ${l.subject}`}
+                          >
+                            <div className="truncate text-[11px] font-semibold">
+                              {formatTime(l.startsAt)} {l.subject}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {dayLessons.length > 0 && (
+                      <ul className="mt-3 space-y-2">
+                        {dayLessons.map((l) => (
+                          <li
+                            key={l.id}
+                            className="flex flex-wrap items-center gap-2 text-sm"
+                          >
+                            <span className="w-12 font-medium text-slate-500">
+                              {formatTime(l.startsAt)}
+                            </span>
+                            <span className="font-medium text-slate-800">{l.subject}</span>
+                            <span className="text-slate-400">· {l.durationMin} мин</span>
+                            {l.meetingUrl && (
+                              <a
+                                href={l.meetingUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="ml-auto rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-medium text-white"
+                              >
+                                Подключиться
+                              </a>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          if (id === "upcoming") {
+            return (
+              <section key={id}>
+                <h2 className="mb-3 text-lg font-bold text-slate-900">
+                  Ближайшие занятия
+                </h2>
+                <div className="space-y-2">
+                  {upcoming.length === 0 && (
+                    <p className="text-sm text-slate-400">Нет запланированных занятий</p>
+                  )}
+                  {upcoming.map((l) => (
+                    <div
+                      key={l.id}
+                      className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3"
+                    >
+                      <div className="w-14 text-sm font-medium text-slate-500">
+                        {formatTime(l.startsAt)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium text-slate-800">{l.subject}</div>
+                        <div className="text-xs text-slate-500">
+                          {formatDate(l.startsAt)} · {l.durationMin} мин ·{" "}
+                          {statusLabels[l.format] || l.format}
+                        </div>
+                      </div>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusColors[l.status] || ""}`}
+                      >
+                        {statusLabels[l.status] || l.status}
+                      </span>
+                      {l.meetingUrl && (
+                        <a
+                          href={l.meetingUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                        >
+                          Подключиться
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          }
+
+          if (id === "homework") {
+            return (
+              <section key={id}>
+                <h2 className="mb-3 text-lg font-bold text-slate-900">
+                  Домашние задания
+                </h2>
+                <div className="space-y-2">
+                  {homeworks.length === 0 && (
+                    <p className="text-sm text-slate-400">Нет заданий</p>
+                  )}
+                  {homeworks.map((h) => (
+                    <div
+                      key={h.id}
+                      className="rounded-xl border border-slate-200 bg-white px-5 py-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium">{h.title}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusColors[h.status] || "bg-slate-100"}`}
+                        >
+                          {statusLabels[h.status] || h.status}
+                        </span>
+                      </div>
+                      {h.description && (
+                        <p className="mt-1 text-sm text-slate-500">{h.description}</p>
+                      )}
+                      {h.dueAt && (
+                        <div className="mt-1 text-xs text-slate-400">
+                          Срок: {formatDate(h.dueAt)}
+                        </div>
+                      )}
+                      {h.assignmentFileUrl && (
+                        <a
+                          href={h.assignmentFileUrl}
+                          download={h.assignmentFileName || true}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-2 inline-block text-sm font-medium text-blue-600 hover:underline"
+                        >
+                          📎 Скачать задание: {h.assignmentFileName || "файл"}
+                        </a>
+                      )}
+                      {h.submissionFileUrl && (
+                        <div className="mt-1 text-xs text-slate-500">
+                          Вы сдали: {h.submissionFileName || "файл"}
+                        </div>
+                      )}
+                      {h.feedback && (
+                        <div className="mt-2 text-sm text-emerald-600">
+                          Обратная связь: {h.feedback}
+                          {h.grade ? ` · оценка ${h.grade}` : ""}
+                        </div>
+                      )}
+                      {(h.status === "assigned" || h.status === "submitted") && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubmitHwId(h.id);
+                            setSubmitText(h.submission || "");
+                            setSubmitFile(null);
+                          }}
+                          className="mt-2 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                        >
+                          {h.status === "submitted" ? "Обновить сдачу" : "Сдать работу"}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          }
+
+          if (id === "materials") {
+            return (
+              <section key={id}>
+                <h2 className="mb-3 text-lg font-bold text-slate-900">Материалы</h2>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {materials.length === 0 && (
+                    <p className="text-sm text-slate-400">Нет материалов</p>
+                  )}
+                  {materials.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-xl border border-slate-200 bg-white p-4"
+                    >
+                      <div className="font-medium">{m.title}</div>
+                      {m.description && (
+                        <p className="mt-1 text-sm text-slate-500">{m.description}</p>
+                      )}
+                      {m.fileUrl && (
+                        <a
+                          href={m.fileUrl}
+                          download={m.fileName || true}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-3 inline-block text-sm font-medium text-blue-600 hover:underline"
+                        >
+                          ↓ {m.fileName || "Скачать файл"}
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          }
+
+          if (id === "history") {
+            return (
+              <section key={id}>
+                <h2 className="mb-3 text-lg font-bold text-slate-900">
+                  Прошедшие занятия
+                </h2>
+                <div className="space-y-2">
+                  {history.length === 0 && (
+                    <p className="text-sm text-slate-400">Пока пусто</p>
+                  )}
+                  {history.map((l) => (
+                    <div
+                      key={l.id}
+                      className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm"
+                    >
+                      <span className="w-24 text-slate-500">{formatDate(l.startsAt)}</span>
+                      <span className="font-medium">{l.subject}</span>
+                      <span
+                        className={`ml-auto rounded-full px-2 py-0.5 text-xs font-medium ${statusColors[l.status] || ""}`}
+                      >
+                        {statusLabels[l.status] || l.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          }
+
+          return null;
+        })}
 
         <div className="text-center">
           <Link href="/" className="text-sm text-slate-400 hover:text-slate-600">
@@ -190,6 +699,123 @@ export default function StudentPortal() {
           </Link>
         </div>
       </main>
+
+      
+      {submitHwId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-semibold text-slate-900">Сдать домашнее задание</h3>
+            <textarea
+              placeholder="Текстовый ответ (необязательно, если есть файл)"
+              value={submitText}
+              onChange={(e) => setSubmitText(e.target.value)}
+              rows={4}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+            <div>
+              <label className="block text-sm font-medium text-slate-700">
+                Файл работы (PDF, Word, фото… до 8 МБ)
+              </label>
+              <input
+                type="file"
+                className="mt-1 w-full text-sm"
+                onChange={(e) => setSubmitFile(e.target.files?.[0] || null)}
+              />
+              {submitFile && (
+                <p className="mt-1 text-xs text-slate-500">{submitFile.name}</p>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setSubmitHwId(null)}
+                className="flex-1 rounded-lg border border-slate-200 py-2 text-sm"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                disabled={submitBusy}
+                onClick={submitHomework}
+                className="flex-1 rounded-lg bg-blue-600 py-2 text-sm font-medium text-white disabled:opacity-50"
+              >
+                {submitBusy ? "Отправка…" : "Сдать"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {settingsOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-semibold text-slate-900">Блоки на главной</h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Включите нужные разделы и меняйте порядок стрелками. Настройки
+              сохраняются в этом браузере.
+            </p>
+            <ul className="mt-4 space-y-2">
+              {ALL_BLOCKS.map((b) => {
+                const on = blocks.includes(b.id);
+                const order = blocks.indexOf(b.id);
+                return (
+                  <li
+                    key={b.id}
+                    className="flex items-start gap-3 rounded-xl border border-slate-200 p-3"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => toggleBlock(b.id)}
+                      className="mt-1"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium text-slate-800">{b.label}</div>
+                      <div className="text-xs text-slate-500">{b.description}</div>
+                    </div>
+                    {on && (
+                      <div className="flex flex-col gap-1">
+                        <button
+                          type="button"
+                          onClick={() => moveBlock(b.id, -1)}
+                          disabled={order <= 0}
+                          className="rounded border border-slate-200 px-2 text-xs disabled:opacity-30"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveBlock(b.id, 1)}
+                          disabled={order >= blocks.length - 1}
+                          className="rounded border border-slate-200 px-2 text-xs disabled:opacity-30"
+                        >
+                          ↓
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <button
+              type="button"
+              onClick={() => {
+                saveBlocks(DEFAULT_BLOCKS);
+              }}
+              className="mt-3 w-full rounded-lg border border-slate-200 py-2 text-sm text-slate-600 hover:bg-slate-50"
+            >
+              Сбросить по умолчанию
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(false)}
+              className="mt-2 w-full rounded-lg bg-blue-600 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              Готово
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

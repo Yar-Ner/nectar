@@ -13,7 +13,8 @@ const links = [
   { href: "/dashboard/chats", label: "Чаты", icon: "💬" },
   { href: "/dashboard/materials", label: "Материалы", icon: "📚" },
   { href: "/dashboard/finance", label: "Финансы", icon: "💳" },
-  { href: "/dashboard/settings", label: "Настройки", icon: "⚙️" },
+  { href: "/dashboard/admin", label: "Админ", icon: "🛡️" },
+  { href: "/dashboard/settings", label: "Профиль и тема", icon: "⚙️" },
 ];
 
 export default function Sidebar() {
