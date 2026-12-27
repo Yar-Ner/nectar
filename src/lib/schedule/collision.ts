@@ -35,8 +35,7 @@ export function checkCollision(input: CollisionCheckInput): CollisionResult {
 
   for (const les of existing) {
     if (ignoreLessonId && les.id === ignoreLessonId) continue;
-    if (!ACTIVE.has(les.status) || les.status === "cancelled") continue;
-    if (les.status === "cancelled") continue;
+    if (!ACTIVE.has(les.status)) continue;
 
     if (!overlaps(startUtc, endUtc, les.startUtc, les.endUtc, bufferMin)) continue;
 

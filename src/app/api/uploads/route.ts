@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "dataUrl required" }, { status: 400 });
   }
 
-  const match = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl);
+  const match = /^data:([^;]+);base64,([\s\S]+)$/.exec(dataUrl);
   if (!match) {
     return NextResponse.json({ error: "Invalid data URL" }, { status: 400 });
   }

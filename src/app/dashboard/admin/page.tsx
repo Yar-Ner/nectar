@@ -197,7 +197,7 @@ export default function AdminPage() {
                     <p className="mt-1 text-xs text-emerald-600">Импортирован: {a.studentId}</p>
                   )}
                 </div>
-                {(a.status === "new" || a.status === "approved") && a.status !== "imported" && (
+                {(a.status === "new" || a.status === "approved") && (
                   <div className="flex gap-2">
                     <button
                       onClick={() => approveStudent(a.id)}
