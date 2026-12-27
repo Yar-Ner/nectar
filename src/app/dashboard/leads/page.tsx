@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/auth";
 "use client";
 
 import { useEffect, useState } from "react";
@@ -8,12 +9,12 @@ export default function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
 
   function load() {
-    fetch("/api/leads").then((r) => r.json()).then(setLeads);
+    apiFetch("/api/leads").then((r) => r.json()).then(setLeads);
   }
   useEffect(() => { load(); }, []);
 
   async function updateStatus(id: string, status: string) {
-    await fetch("/api/leads", {
+    await apiFetch("/api/leads", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status }),
@@ -22,7 +23,7 @@ export default function LeadsPage() {
   }
 
   async function convertToStudent(lead: Lead) {
-    await fetch("/api/students", {
+    await apiFetch("/api/students", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/auth";
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -34,8 +35,8 @@ export default function MaterialsPage() {
 
   function load() {
     Promise.all([
-      fetch("/api/materials").then((r) => r.json()),
-      fetch("/api/students").then((r) => r.json()),
+      apiFetch("/api/materials").then((r) => r.json()),
+      apiFetch("/api/students").then((r) => r.json()),
     ]).then(([data, s]) => {
       setMaterials(data.materials || []);
       setHomeworks(data.homeworks || []);
@@ -65,7 +66,7 @@ export default function MaterialsPage() {
   const persistMaterial = useCallback(async (id: string, patch: Partial<Material>) => {
     setSaveState("saving");
     try {
-      const res = await fetch("/api/materials", {
+      const res = await apiFetch("/api/materials", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "material", id, ...patch }),
@@ -114,7 +115,7 @@ export default function MaterialsPage() {
           alert("Выберите ученика");
           return;
         }
-        await fetch("/api/materials", {
+        await apiFetch("/api/materials", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -128,7 +129,7 @@ export default function MaterialsPage() {
           }),
         });
       } else {
-        await fetch("/api/materials", {
+        await apiFetch("/api/materials", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -152,7 +153,7 @@ export default function MaterialsPage() {
   }
 
   async function review(id: string) {
-    await fetch("/api/materials", {
+    await apiFetch("/api/materials", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

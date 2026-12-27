@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { saveSession } from "@/lib/auth";
+import { saveSession, homePathForRole } from "@/lib/auth";
 
 export default function LoginPage() {
-  const [email, setEmail] = useState("tutor@demo.ru");
-  const [password, setPassword] = useState("demo123 · ученик: anna@demo.ru / demo123");
+  const [email, setEmail] = useState("admin@demo.ru / tutor@demo.ru");
+  const [password, setPassword] = useState("demo123");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -27,11 +27,7 @@ export default function LoginPage() {
         return;
       }
       saveSession(data.user);
-      if (data.user.role === "student") {
-        window.location.href = "/student";
-      } else {
-        window.location.href = "/dashboard";
-      }
+      window.location.href = homePathForRole(data.user.role);
     } catch {
       setError("Ошибка сети. Проверьте, что сервер запущен.");
       setLoading(false);
@@ -91,7 +87,18 @@ export default function LoginPage() {
             ← На главную
           </Link>
         </p>
-      </div>
+      
+        <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-600">
+          <div className="font-semibold text-slate-800">Демо-аккаунты (пароль demo123)</div>
+          <ul className="mt-2 space-y-1">
+            <li><b>Админ школы:</b> admin@demo.ru</li>
+            <li><b>Преподаватель:</b> tutor@demo.ru (ученик Анна)</li>
+            <li><b>Преподаватель 2:</b> teacher2@demo.ru (ученик Максим)</li>
+            <li><b>Ученик:</b> anna@demo.ru</li>
+            <li><b>Родитель:</b> parent@demo.ru</li>
+          </ul>
+        </div>
+</div>
     </div>
   );
 }

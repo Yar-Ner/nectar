@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readDB, writeDB, uid } from "@/lib/db";
+import { getActorFromRequest } from "@/lib/access";
 import type { Lead } from "@/lib/types";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const db = await readDB();
-  return NextResponse.json(db.leads);
+  const actor = getActorFromRequest(req, db);
+  if (!actor || actor.role !== "admin") return NextResponse.json([]);
+  return NextResponse.json(db.leads.filter((l) => (l.schoolId || "school-1") === actor.schoolId));
 }
 
 export async function POST(req: NextRequest) {

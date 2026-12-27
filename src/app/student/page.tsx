@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { getSession, clearSession, type SessionUser } from "@/lib/auth";
+import { getSession, clearSession, type SessionUser , apiFetch} from "@/lib/auth";
+import NotificationBell from "@/components/NotificationBell";
 import { formatTime, formatDate, statusLabels, statusColors } from "@/lib/utils";
 import { uploadFile } from "@/lib/upload";
 import { LinkifiedText } from "@/lib/linkify";
@@ -13,6 +14,7 @@ type BlockId =
   | "stats"
   | "schedule"
   | "upcoming"
+  | "busy"
   | "homework"
   | "materials"
   | "history";
@@ -22,6 +24,7 @@ const ALL_BLOCKS: { id: BlockId; label: string; description: string }[] = [
   { id: "stats", label: "Сводка", description: "Числа: уроки, ДЗ, материалы" },
   { id: "schedule", label: "Расписание дня", description: "Горизонтальная шкала на выбранный день" },
   { id: "upcoming", label: "Ближайшие занятия", description: "Список предстоящих уроков" },
+  { id: "busy", label: "Моя занятость", description: "Личные блоки (спорт и т.п.) — учитываются при записи" },
   { id: "homework", label: "Домашние задания", description: "Активные и сданные ДЗ" },
   { id: "materials", label: "Материалы", description: "Файлы и конспекты" },
   { id: "history", label: "Прошедшие занятия", description: "История и статусы" },
@@ -32,6 +35,7 @@ const DEFAULT_BLOCKS: BlockId[] = [
   "stats",
   "schedule",
   "upcoming",
+  "busy",
   "homework",
   "materials",
 ];
@@ -68,6 +72,11 @@ export default function StudentPortal() {
   const [homeworks, setHomeworks] = useState<Homework[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [packages, setPackages] = useState<Package[]>([]);
+  const [busyList, setBusyList] = useState<
+    Array<{ id: string; ownerId: string; startUtc: string; endUtc: string; reason?: string }>
+  >([]);
+  const [showBusyForm, setShowBusyForm] = useState(false);
+  const [busyForm, setBusyForm] = useState({ title: "Спорт", startsAt: "", durationMin: "60" });;
   const [loading, setLoading] = useState(true);
   const [blocks, setBlocks] = useState<BlockId[]>(DEFAULT_BLOCKS);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -90,10 +99,10 @@ export default function StudentPortal() {
     setUser(s);
 
     Promise.all([
-      fetch("/api/students").then((r) => r.json()),
-      fetch("/api/lessons").then((r) => r.json()),
-      fetch("/api/materials").then((r) => r.json()),
-      fetch("/api/payments").then((r) => r.json()),
+      apiFetch("/api/students").then((r) => r.json()),
+      apiFetch("/api/lessons").then((r) => r.json()),
+      apiFetch("/api/materials").then((r) => r.json()),
+      apiFetch("/api/payments").then((r) => r.json()),
     ]).then(([students, les, mat, pay]) => {
       const st =
         students.find((x: Student) => x.userId === s.id) ||
@@ -117,6 +126,10 @@ export default function StudentPortal() {
       setPackages(
         (pay.packages || []).filter((p: Package) => p.studentId === st.id)
       );
+      fetch(`/api/busy?ownerId=${encodeURIComponent(st.id)}`)
+        .then((r) => r.json())
+        .then((b) => setBusyList(Array.isArray(b) ? b : []))
+        .catch(() => {});
       setLoading(false);
     });
   }, []);
@@ -165,6 +178,17 @@ export default function StudentPortal() {
       })
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   }, [lessons, viewDate]);
+
+  const dayBusy = useMemo(() => {
+    return busyList.filter((b) => {
+      const d = new Date(b.startUtc);
+      return (
+        d.getFullYear() === viewDate.getFullYear() &&
+        d.getMonth() === viewDate.getMonth() &&
+        d.getDate() === viewDate.getDate()
+      );
+    });
+  }, [busyList, viewDate]);
 
   const upcoming = useMemo(
     () =>
@@ -217,7 +241,7 @@ export default function StudentPortal() {
         alert("Добавьте текст или файл");
         return;
       }
-      await fetch("/api/materials", {
+      await apiFetch("/api/materials", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -230,7 +254,7 @@ export default function StudentPortal() {
         }),
       });
       // refresh homeworks
-      const mat = await fetch("/api/materials").then((r) => r.json());
+      const mat = await apiFetch("/api/materials").then((r) => r.json());
       if (studentId) {
         setHomeworks(
           (mat.homeworks || []).filter((h: Homework) => h.studentId === studentId)
@@ -243,6 +267,46 @@ export default function StudentPortal() {
       alert(e instanceof Error ? e.message : "Ошибка отправки");
     } finally {
       setSubmitBusy(false);
+    }
+  }
+
+
+  async function addBusy(e: React.FormEvent) {
+    e.preventDefault();
+    if (!studentId) return;
+    const start = new Date(busyForm.startsAt);
+    const end = new Date(start.getTime() + parseInt(busyForm.durationMin, 10) * 60_000);
+    const res = await apiFetch("/api/busy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ownerId: studentId,
+        startUtc: start.toISOString(),
+        endUtc: end.toISOString(),
+        title: busyForm.title || "Личная занятость",
+      }),
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      alert(d.error || "Ошибка");
+      return;
+    }
+    const list = await fetch(`/api/busy?ownerId=${encodeURIComponent(studentId)}`).then((r) =>
+      r.json()
+    );
+    setBusyList(Array.isArray(list) ? list : []);
+    setShowBusyForm(false);
+    setBusyForm({ title: "Спорт", startsAt: "", durationMin: "60" });
+  }
+
+  async function removeBusy(id: string) {
+    if (!confirm("Удалить занятость?")) return;
+    await fetch(`/api/busy?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (studentId) {
+      const list = await fetch(`/api/busy?ownerId=${encodeURIComponent(studentId)}`).then((r) =>
+        r.json()
+      );
+      setBusyList(Array.isArray(list) ? list : []);
     }
   }
 
@@ -265,6 +329,7 @@ export default function StudentPortal() {
             Кабинет ученика
           </div>
           <div className="flex items-center gap-2 text-sm sm:gap-3">
+            <NotificationBell />
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
@@ -436,11 +501,38 @@ export default function StudentPortal() {
                             />
                           );
                         })()}
-                      {dayLessons.length === 0 && (
+                      {dayLessons.length === 0 && dayBusy.length === 0 && (
                         <div className="flex h-full items-center justify-center text-sm text-slate-400">
                           Нет занятий в этот день
                         </div>
                       )}
+                      {dayBusy.map((b, i) => {
+                        const start = lessonStartMin(b.startUtc);
+                        const end = lessonStartMin(b.endUtc);
+                        const dur = Math.max(end - start, 15);
+                        const leftMin = Math.max(start, DAY_START_H * 60);
+                        const endMin = Math.min(start + dur, DAY_END_H * 60);
+                        if (endMin <= DAY_START_H * 60 || leftMin >= DAY_END_H * 60)
+                          return null;
+                        const left = (leftMin - DAY_START_H * 60) / TOTAL_MIN;
+                        const width = (endMin - leftMin) / TOTAL_MIN;
+                        return (
+                          <div
+                            key={b.id}
+                            className="absolute z-10 overflow-hidden rounded-md bg-slate-400 px-2 py-1 text-white"
+                            style={{
+                              left: `${left * 100}%`,
+                              width: `${Math.max(width * 100, 5)}%`,
+                              top: 8,
+                              height: 24,
+                            }}
+                          >
+                            <div className="truncate text-[10px] font-semibold">
+                              {formatTime(b.startUtc)} {b.reason || "Занято"}
+                            </div>
+                          </div>
+                        );
+                      })}
                       {dayLessons.map((l, i) => {
                         const start = lessonStartMin(l.startsAt);
                         const dur = l.durationMin || 60;
@@ -537,18 +629,72 @@ export default function StudentPortal() {
                       >
                         {statusLabels[l.status] || l.status}
                       </span>
+                      <a
+                        href={`/student/classroom/${l.id}`}
+                        className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                      >
+                        ▶ В урок
+                      </a>
                       {l.meetingUrl && (
                         <a
                           href={l.meetingUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600"
                         >
-                          Подключиться
+                          Внешняя ссылка
                         </a>
                       )}
                     </div>
                   ))}
+                </div>
+              </section>
+            );
+          }
+
+
+          if (id === "busy") {
+            return (
+              <section key={id}>
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-lg font-bold text-slate-900">Моя занятость</h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowBusyForm(true)}
+                    className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-white"
+                  >
+                    + Добавить
+                  </button>
+                </div>
+                <p className="mb-2 text-xs text-slate-500">
+                  Личные дела (спорт, кружки). Преподаватель не сможет поставить урок на это время.
+                </p>
+                <div className="space-y-2">
+                  {busyList.length === 0 && (
+                    <p className="text-sm text-slate-400">Пока нет блоков</p>
+                  )}
+                  {busyList
+                    .slice()
+                    .sort((a, b) => a.startUtc.localeCompare(b.startUtc))
+                    .map((b) => (
+                      <div
+                        key={b.id}
+                        className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
+                      >
+                        <span className="text-slate-500">
+                          {formatDate(b.startUtc)} {formatTime(b.startUtc)}–
+                          {formatTime(b.endUtc)}
+                        </span>
+                        <span className="font-medium">{b.reason || "Занято"}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeBusy(b.id)}
+                          className="ml-auto text-xs text-red-600 hover:underline"
+                        >
+                          Удалить
+                        </button>
+                      </div>
+                    ))}
                 </div>
               </section>
             );
@@ -706,6 +852,57 @@ export default function StudentPortal() {
       </main>
 
       
+      
+      {showBusyForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <form
+            onSubmit={addBusy}
+            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <h3 className="text-lg font-semibold">Личная занятость</h3>
+            <input
+              required
+              value={busyForm.title}
+              onChange={(e) => setBusyForm({ ...busyForm, title: e.target.value })}
+              placeholder="Спорт, кружок…"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+            <input
+              required
+              type="datetime-local"
+              value={busyForm.startsAt}
+              onChange={(e) => setBusyForm({ ...busyForm, startsAt: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+            <select
+              value={busyForm.durationMin}
+              onChange={(e) => setBusyForm({ ...busyForm, durationMin: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="30">30 мин</option>
+              <option value="60">1 час</option>
+              <option value="90">1.5 часа</option>
+              <option value="120">2 часа</option>
+            </select>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowBusyForm(false)}
+                className="flex-1 rounded-lg border py-2 text-sm"
+              >
+                Отмена
+              </button>
+              <button
+                type="submit"
+                className="flex-1 rounded-lg bg-slate-800 py-2 text-sm font-medium text-white"
+              >
+                Сохранить
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {submitHwId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-6 shadow-xl">

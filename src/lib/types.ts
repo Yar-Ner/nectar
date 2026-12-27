@@ -1,9 +1,24 @@
-export type Role = "tutor" | "student" | "admin" | "director";
+export type Role = "admin" | "teacher" | "student" | "parent";
 export type StudentStatus = "active" | "paused" | "archived";
 export type LeadStatus = "new" | "in_progress" | "converted" | "rejected";
-export type LessonStatus = "planned" | "completed" | "cancelled" | "rescheduled" | "no_show" | "draft";
+export type LessonStatus =
+  | "planned"
+  | "completed"
+  | "cancelled"
+  | "rescheduled"
+  | "no_show"
+  | "draft";
 export type LessonFormat = "online" | "offline" | "hybrid";
 export type HomeworkStatus = "assigned" | "submitted" | "reviewed";
+
+/** Online-school tenant (workspace of one admin) */
+export interface School {
+  id: string;
+  name: string;
+  slug: string;
+  timezone: string;
+  createdAt: string;
+}
 
 export interface User {
   id: string;
@@ -11,12 +26,16 @@ export interface User {
   password: string;
   role: Role;
   name: string;
+  schoolId: string;
+  /** parent → linked student ids */
+  childStudentIds?: string[];
   timezone?: string;
   createdAt: string;
 }
 
 export interface Student {
   id: string;
+  schoolId: string;
   fullName: string;
   phone?: string;
   email?: string;
@@ -28,6 +47,8 @@ export interface Student {
   source?: string;
   notes?: string;
   userId?: string;
+  /** assigned teacher user ids */
+  teacherIds: string[];
   leadId?: string;
   preferredFormat?: LessonFormat;
   createdAt: string;
@@ -36,6 +57,7 @@ export interface Student {
 
 export interface Lead {
   id: string;
+  schoolId: string;
   name: string;
   phone: string;
   email?: string;
@@ -50,6 +72,7 @@ export interface Lead {
 
 export interface Lesson {
   id: string;
+  schoolId: string;
   studentId: string;
   tutorId?: string;
   startsAt: string;
@@ -69,7 +92,7 @@ export interface Message {
   id: string;
   conversationId: string;
   senderId: string;
-  senderRole: Role;
+  senderRole: Role | "tutor";
   body: string;
   attachmentUrl?: string;
   attachmentType?: "image" | "video" | "audio" | "file";
@@ -79,37 +102,40 @@ export interface Message {
 
 export interface Conversation {
   id: string;
+  schoolId: string;
   studentId: string;
+  teacherId?: string;
   lastMessageAt: string;
   createdAt: string;
 }
 
 export interface Material {
   id: string;
+  schoolId: string;
   title: string;
   description?: string;
   fileUrl?: string;
   fileName?: string;
   studentIds: string[];
+  teacherId?: string;
   createdAt: string;
 }
 
 export interface Homework {
   id: string;
+  schoolId: string;
   studentId: string;
   lessonId?: string;
+  teacherId?: string;
   title: string;
   description?: string;
   dueAt?: string;
   status: HomeworkStatus;
   feedback?: string;
   grade?: string;
-  /** Text answer from student */
   submission?: string;
-  /** File attached by tutor to the assignment */
   assignmentFileUrl?: string;
   assignmentFileName?: string;
-  /** File submitted by student */
   submissionFileUrl?: string;
   submissionFileName?: string;
   submittedAt?: string;
@@ -118,6 +144,7 @@ export interface Homework {
 
 export interface Package {
   id: string;
+  schoolId: string;
   studentId: string;
   lessonsTotal: number;
   lessonsLeft: number;
@@ -127,6 +154,7 @@ export interface Package {
 
 export interface Payment {
   id: string;
+  schoolId: string;
   studentId: string;
   packageId?: string;
   amount: number;
@@ -139,6 +167,7 @@ export interface Payment {
 
 export interface Room {
   id: string;
+  schoolId: string;
   name: string;
   capacity: number;
   location?: string;
@@ -148,8 +177,9 @@ export interface Room {
 
 export interface AvailabilitySlot {
   id: string;
+  schoolId?: string;
   ownerId: string;
-  ownerType: "tutor" | "student";
+  ownerType: "tutor" | "student" | "teacher";
   timezone: string;
   weekday: number;
   startHm: string;
@@ -158,6 +188,7 @@ export interface AvailabilitySlot {
 
 export interface Unavailability {
   id: string;
+  schoolId?: string;
   ownerId: string;
   startUtc: string;
   endUtc: string;
@@ -166,6 +197,7 @@ export interface Unavailability {
 
 export interface StudentApplication {
   id: string;
+  schoolId: string;
   name: string;
   phone: string;
   email?: string;
@@ -182,6 +214,7 @@ export interface StudentApplication {
 
 export interface TutorApplication {
   id: string;
+  schoolId: string;
   name: string;
   email: string;
   subjects: string[];
@@ -215,6 +248,7 @@ export interface LedgerEntry {
 
 export interface AuditLog {
   id: string;
+  schoolId?: string;
   actorId: string;
   action: string;
   entityType: string;
@@ -223,7 +257,68 @@ export interface AuditLog {
   createdAt: string;
 }
 
+
+export interface Notification {
+  id: string;
+  schoolId: string;
+  userId: string;
+  title: string;
+  body: string;
+  type: "lesson" | "homework" | "message" | "system" | "finance" | "application";
+  href?: string;
+  entityType?: string;
+  entityId?: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface BoardStroke {
+  id: string;
+  userId: string;
+  userName: string;
+  color: string;
+  width: number;
+  points: Array<{ x: number; y: number }>;
+  createdAt: string;
+}
+
+export interface ClassroomChatMsg {
+  id: string;
+  userId: string;
+  userName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface ClassroomPresence {
+  userId: string;
+  userName: string;
+  role: string;
+  joinedAt: string;
+  lastSeenAt: string;
+}
+
+export interface ClassroomSignal {
+  id: string;
+  fromUserId: string;
+  toUserId: string;
+  type: "offer" | "answer" | "ice";
+  payload: string;
+  createdAt: string;
+}
+
+export interface ClassroomSession {
+  lessonId: string;
+  schoolId: string;
+  strokes: BoardStroke[];
+  chat: ClassroomChatMsg[];
+  presence: ClassroomPresence[];
+  signals: ClassroomSignal[];
+  updatedAt: string;
+}
+
 export interface DB {
+  schools: School[];
   users: User[];
   students: Student[];
   leads: Lead[];
@@ -242,4 +337,6 @@ export interface DB {
   sessionFeedback: SessionFeedback[];
   ledger: LedgerEntry[];
   auditLogs: AuditLog[];
+  notifications: Notification[];
+  classrooms: ClassroomSession[];
 }

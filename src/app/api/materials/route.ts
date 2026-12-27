@@ -1,20 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readDB, writeDB, uid } from "@/lib/db";
+import { getActorFromRequest, visibleStudents } from "@/lib/access";
 import type { Material, Homework } from "@/lib/types";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const db = await readDB();
-  return NextResponse.json({ materials: db.materials, homeworks: db.homeworks });
+  const actor = getActorFromRequest(req, db);
+  if (!actor) return NextResponse.json({ materials: [], homeworks: [] });
+  const sid = actor.schoolId;
+  let materials = db.materials.filter((m) => (m.schoolId || "school-1") === sid);
+  let homeworks = db.homeworks.filter((h) => (h.schoolId || "school-1") === sid);
+  if (actor.role === "teacher") {
+    const vids = new Set(visibleStudents(db, actor).map((s) => s.id));
+    materials = materials.filter(
+      (m) => m.teacherId === actor.id || m.studentIds.some((id) => vids.has(id)) || m.studentIds.length === 0
+    );
+    homeworks = homeworks.filter((h) => h.teacherId === actor.id || vids.has(h.studentId));
+  } else if (actor.role === "student") {
+    const vids = visibleStudents(db, actor).map((s) => s.id);
+    materials = materials.filter((m) => !m.studentIds.length || m.studentIds.some((id) => vids.includes(id)));
+    homeworks = homeworks.filter((h) => vids.includes(h.studentId));
+  } else if (actor.role === "parent") {
+    const kids = new Set(actor.childStudentIds || []);
+    materials = materials.filter((m) => m.studentIds.some((id) => kids.has(id)));
+    homeworks = homeworks.filter((h) => kids.has(h.studentId));
+  }
+  return NextResponse.json({ materials, homeworks });
 }
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const db = await readDB();
+  const actor = getActorFromRequest(req, db);
+  if (!actor || (actor.role !== "admin" && actor.role !== "teacher")) {
+    return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
+  }
   if (body.type === "homework") {
     const hw: Homework = {
       id: uid("hw"),
+      schoolId: actor.schoolId,
       studentId: body.studentId,
       lessonId: body.lessonId,
+      teacherId: actor.role === "teacher" ? actor.id : body.teacherId,
       title: body.title,
       description: body.description,
       dueAt: body.dueAt,
@@ -29,11 +56,13 @@ export async function POST(req: NextRequest) {
   }
   const mat: Material = {
     id: uid("mat"),
+    schoolId: actor.schoolId,
     title: body.title,
     description: body.description,
     fileUrl: body.fileUrl,
     fileName: body.fileName,
     studentIds: body.studentIds || [],
+    teacherId: actor.role === "teacher" ? actor.id : body.teacherId,
     createdAt: new Date().toISOString(),
   };
   db.materials.unshift(mat);

@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/auth";
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -49,7 +50,8 @@ type Overview = {
 };
 
 export default function AdminPage() {
-  const [tab, setTab] = useState<"overview" | "students" | "tutors" | "rooms">("overview");
+  const [tab, setTab] = useState<"overview" | "students" | "tutors" | "rooms" | "logs">("overview");
+  const [logs, setLogs] = useState<any[]>([]);
   const [studentApps, setStudentApps] = useState<StudentApp[]>([]);
   const [tutorApps, setTutorApps] = useState<TutorApp[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -66,14 +68,14 @@ export default function AdminPage() {
   const load = useCallback(async () => {
     const [apps, roomsData, students, leads, lessons, materials, payments, messages] =
       await Promise.all([
-        fetch("/api/applications").then((r) => r.json()),
-        fetch("/api/rooms").then((r) => r.json()),
-        fetch("/api/students").then((r) => r.json()),
-        fetch("/api/leads").then((r) => r.json()),
-        fetch("/api/lessons").then((r) => r.json()),
-        fetch("/api/materials").then((r) => r.json()),
-        fetch("/api/payments").then((r) => r.json()),
-        fetch("/api/messages").then((r) => r.json()),
+        apiFetch("/api/applications").then((r) => r.json()),
+        apiFetch("/api/rooms").then((r) => r.json()),
+        apiFetch("/api/students").then((r) => r.json()),
+        apiFetch("/api/leads").then((r) => r.json()),
+        apiFetch("/api/lessons").then((r) => r.json()),
+        apiFetch("/api/materials").then((r) => r.json()),
+        apiFetch("/api/payments").then((r) => r.json()),
+        apiFetch("/api/messages").then((r) => r.json()),
       ]);
     setStudentApps(apps.students || []);
     setTutorApps(apps.tutors || []);
@@ -93,6 +95,10 @@ export default function AdminPage() {
       packagesLow: pkgs.filter((p: { lessonsLeft: number }) => p.lessonsLeft <= 2).length,
     });
     setLastSync(new Date().toLocaleTimeString("ru-RU"));
+    apiFetch("/api/activity")
+      .then((r) => r.json())
+      .then((d) => setLogs(Array.isArray(d) ? d : []))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -102,7 +108,7 @@ export default function AdminPage() {
   }, [load]);
 
   async function approveStudent(id: string) {
-    await fetch("/api/applications", {
+    await apiFetch("/api/applications", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status: "approved" }),
@@ -111,7 +117,7 @@ export default function AdminPage() {
   }
 
   async function rejectStudent(id: string) {
-    await fetch("/api/applications", {
+    await apiFetch("/api/applications", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status: "rejected" }),
@@ -120,7 +126,7 @@ export default function AdminPage() {
   }
 
   async function approveTutor(id: string) {
-    await fetch("/api/applications", {
+    await apiFetch("/api/applications", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -134,7 +140,7 @@ export default function AdminPage() {
   }
 
   async function rejectTutor(id: string) {
-    await fetch("/api/applications", {
+    await apiFetch("/api/applications", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind: "tutor", id, status: "rejected" }),
@@ -144,7 +150,7 @@ export default function AdminPage() {
 
   async function addRoom(e: React.FormEvent) {
     e.preventDefault();
-    await fetch("/api/rooms", {
+    await apiFetch("/api/rooms", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -162,7 +168,7 @@ export default function AdminPage() {
   }
 
   async function toggleRoom(id: string, active: boolean) {
-    await fetch("/api/rooms", {
+    await apiFetch("/api/rooms", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, active: !active }),
@@ -175,6 +181,7 @@ export default function AdminPage() {
     { id: "students" as const, label: "Заявки учеников" },
     { id: "tutors" as const, label: "Заявки преподавателей" },
     { id: "rooms" as const, label: "Кабинеты" },
+    { id: "logs" as const, label: "Журнал" },
   ];
 
   return (
@@ -367,6 +374,42 @@ export default function AdminPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {tab === "logs" && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-800">
+            Журнал действий · кто · что · когда
+          </div>
+          <ul className="max-h-[28rem] divide-y divide-slate-50 overflow-y-auto text-sm">
+            {logs.length === 0 && (
+              <li className="px-4 py-8 text-center text-slate-400">Пока нет записей</li>
+            )}
+            {logs.map((l) => (
+              <li key={l.id} className="px-4 py-2.5">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="font-medium text-slate-900">{l.actorName || l.actorId}</span>
+                  <span className="text-slate-500">{l.action}</span>
+                  <span className="text-xs text-slate-400">
+                    {l.entityType}/{l.entityId}
+                  </span>
+                  <span className="ml-auto text-xs text-slate-400">
+                    {new Date(l.createdAt).toLocaleString("ru-RU")}
+                  </span>
+                </div>
+                {l.meta && (
+                  <div className="mt-0.5 text-xs text-slate-400">
+                    {typeof l.meta === "object"
+                      ? [l.meta.actorRole, l.meta.where, l.meta.subject, l.meta.studentId]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : ""}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

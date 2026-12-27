@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import ChatThread from "@/components/ChatThread";
-import { getSession, type SessionUser } from "@/lib/auth";
+import { getSession, type SessionUser , apiFetch} from "@/lib/auth";
 import type { Conversation, Message, Student } from "@/lib/types";
 
 export default function ChatsPage() {
@@ -22,7 +22,7 @@ export default function ChatsPage() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/messages");
+      const res = await apiFetch("/api/messages");
       if (!res.ok) throw new Error("Не удалось загрузить чаты");
       const data = await res.json();
       setConversations(
@@ -70,7 +70,7 @@ export default function ChatsPage() {
   }) {
     if (!activeId) return;
     const conv = conversations.find((c) => c.id === activeId);
-    const res = await fetch("/api/messages", {
+    const res = await apiFetch("/api/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -97,7 +97,7 @@ export default function ChatsPage() {
       setShowNew(false);
       return;
     }
-    const res = await fetch("/api/messages", {
+    const res = await apiFetch("/api/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

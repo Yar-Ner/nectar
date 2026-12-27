@@ -4,7 +4,6 @@ import type { DB } from "./types";
 
 function resolveDataPath(): string {
   if (process.env.DATA_PATH) return process.env.DATA_PATH;
-  // Vercel/Render: only /tmp is writable
   if (process.env.VERCEL || process.env.RENDER || process.env.AWS_LAMBDA_FUNCTION_NAME) {
     return path.join("/tmp", "ush-db.json");
   }
@@ -12,16 +11,46 @@ function resolveDataPath(): string {
 }
 
 const DATA_PATH = resolveDataPath();
+const SCHOOL = "school-1";
+const now = () => new Date().toISOString();
 
 const defaultDB: any = {
+  schools: [
+    {
+      id: SCHOOL,
+      name: "Демо Онлайн-школа",
+      slug: "demo",
+      timezone: "Europe/Moscow",
+      createdAt: now(),
+    },
+  ],
   users: [
+    {
+      id: "admin-1",
+      email: "admin@demo.ru",
+      password: "demo123",
+      role: "admin",
+      name: "Админ Школы",
+      schoolId: SCHOOL,
+      createdAt: now(),
+    },
     {
       id: "tutor-1",
       email: "tutor@demo.ru",
       password: "demo123",
-      role: "tutor",
+      role: "teacher",
       name: "Иван Репетиторов",
-      createdAt: new Date().toISOString(),
+      schoolId: SCHOOL,
+      createdAt: now(),
+    },
+    {
+      id: "teacher-2",
+      email: "teacher2@demo.ru",
+      password: "demo123",
+      role: "teacher",
+      name: "Мария Учителева",
+      schoolId: SCHOOL,
+      createdAt: now(),
     },
     {
       id: "student-user-1",
@@ -29,12 +58,24 @@ const defaultDB: any = {
       password: "demo123",
       role: "student",
       name: "Анна Козлова",
-      createdAt: new Date().toISOString(),
+      schoolId: SCHOOL,
+      createdAt: now(),
+    },
+    {
+      id: "parent-1",
+      email: "parent@demo.ru",
+      password: "demo123",
+      role: "parent",
+      name: "Мария Козлова",
+      schoolId: SCHOOL,
+      childStudentIds: ["stu-1"],
+      createdAt: now(),
     },
   ],
   students: [
     {
       id: "stu-1",
+      schoolId: SCHOOL,
       fullName: "Анна Козлова",
       phone: "+7 900 111-22-33",
       email: "anna@demo.ru",
@@ -45,13 +86,15 @@ const defaultDB: any = {
       status: "active",
       source: "Сайт",
       userId: "student-user-1",
-      notes: "",
+      teacherIds: ["tutor-1"],
       preferredFormat: "online",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      notes: "",
+      createdAt: now(),
+      updatedAt: now(),
     },
     {
       id: "stu-2",
+      schoolId: SCHOOL,
       fullName: "Максим Петров",
       phone: "+7 900 222-33-44",
       email: "maxim@mail.ru",
@@ -59,15 +102,17 @@ const defaultDB: any = {
       subjects: ["Английский"],
       status: "active",
       source: "Рекомендация",
+      teacherIds: ["teacher-2"],
       notes: "",
       preferredFormat: "hybrid",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now(),
+      updatedAt: now(),
     },
   ],
   leads: [
     {
       id: "lead-1",
+      schoolId: SCHOOL,
       name: "Дмитрий",
       phone: "+7 900 333-44-55",
       email: "dima@mail.ru",
@@ -75,12 +120,13 @@ const defaultDB: any = {
       subject: "Математика",
       status: "new",
       preferredFormat: "online",
-      createdAt: new Date().toISOString(),
+      createdAt: now(),
     },
   ],
   lessons: [
     {
       id: "les-1",
+      schoolId: SCHOOL,
       studentId: "stu-1",
       tutorId: "tutor-1",
       startsAt: new Date(Date.now() + 3600_000).toISOString(),
@@ -89,26 +135,29 @@ const defaultDB: any = {
       format: "online",
       meetingUrl: "https://meet.example.com/demo",
       status: "planned",
-      createdAt: new Date().toISOString(),
+      createdAt: now(),
     },
     {
       id: "les-2",
+      schoolId: SCHOOL,
       studentId: "stu-2",
-      tutorId: "tutor-1",
+      tutorId: "teacher-2",
       startsAt: new Date(Date.now() + 7200_000).toISOString(),
       durationMin: 90,
       subject: "Английский",
       format: "online",
       status: "planned",
-      createdAt: new Date().toISOString(),
+      createdAt: now(),
     },
   ],
   conversations: [
     {
       id: "conv-1",
+      schoolId: SCHOOL,
       studentId: "stu-1",
-      lastMessageAt: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
+      teacherId: "tutor-1",
+      lastMessageAt: now(),
+      createdAt: now(),
     },
   ],
   messages: [
@@ -116,7 +165,7 @@ const defaultDB: any = {
       id: "msg-1",
       conversationId: "conv-1",
       senderId: "tutor-1",
-      senderRole: "tutor",
+      senderRole: "teacher",
       body: "Здравствуйте! Напишите, если есть вопросы по ДЗ.",
       isRead: true,
       createdAt: new Date(Date.now() - 86400_000).toISOString(),
@@ -134,34 +183,49 @@ const defaultDB: any = {
   materials: [
     {
       id: "mat-1",
+      schoolId: SCHOOL,
       title: "Формулы алгебры",
-      description: "Краткий конспект. Сайт справочник: https://example.com/math",
+      description: "Краткий конспект. https://example.com/math",
       studentIds: ["stu-1"],
-      createdAt: new Date().toISOString(),
+      teacherId: "tutor-1",
+      createdAt: now(),
     },
   ],
   homeworks: [
     {
       id: "hw-1",
+      schoolId: SCHOOL,
       studentId: "stu-1",
+      teacherId: "tutor-1",
       title: "Упражнения 12–15",
-      description: "Решить задачи. Подробности: https://example.com/hw",
+      description: "Решить задачи. https://example.com/hw",
       dueAt: new Date(Date.now() + 3 * 86400_000).toISOString(),
       status: "assigned",
-      createdAt: new Date().toISOString(),
+      createdAt: now(),
     },
   ],
   packages: [
     {
       id: "pkg-1",
+      schoolId: SCHOOL,
       studentId: "stu-1",
       lessonsTotal: 8,
       lessonsLeft: 5,
-      createdAt: new Date().toISOString(),
+      createdAt: now(),
     },
   ],
   payments: [],
-  rooms: [],
+  rooms: [
+    {
+      id: "room-1",
+      schoolId: SCHOOL,
+      name: "Кабинет 101",
+      capacity: 6,
+      location: "1 этаж",
+      equipment: ["доска", "проектор"],
+      active: true,
+    },
+  ],
   availability: [],
   unavailability: [],
   studentApplications: [],
@@ -169,99 +233,106 @@ const defaultDB: any = {
   sessionFeedback: [],
   ledger: [],
   auditLogs: [],
+  notifications: [],
+  classrooms: [],
 };
 
 function migrate(db: any): DB {
-  const empty = {
-    rooms: [] as any[],
-    availability: [] as any[],
-    unavailability: [] as any[],
-    studentApplications: [] as any[],
-    tutorApplications: [] as any[],
-    sessionFeedback: [] as any[],
-    ledger: [] as any[],
-    auditLogs: [] as any[],
-    materials: [] as any[],
-    homeworks: [] as any[],
-    packages: [] as any[],
-    payments: [] as any[],
-    messages: [] as any[],
-    conversations: [] as any[],
-    lessons: [] as any[],
-    students: [] as any[],
-    leads: [] as any[],
-    users: [] as any[],
+  if (!db.schools?.length) {
+    db.schools = defaultDB.schools;
+  }
+  const schoolId = db.schools[0]?.id || SCHOOL;
+
+  const ensureSchool = (arr: any[], key = "schoolId") => {
+    if (!Array.isArray(arr)) return [];
+    return arr.map((item) => ({ ...item, [key]: item[key] || schoolId }));
   };
-  const merged = { ...empty, ...db };
-  if (!merged.rooms?.length) {
-    merged.rooms = [
-      {
-        id: "room-1",
-        name: "Кабинет 101",
-        capacity: 6,
-        location: "1 этаж",
-        equipment: ["доска", "проектор"],
-        active: true,
-      },
-      {
-        id: "room-2",
-        name: "Кабинет 203",
-        capacity: 4,
-        location: "2 этаж",
-        equipment: ["доска"],
-        active: true,
-      },
-    ];
+
+  db.users = (db.users || []).map((u: any) => ({
+    ...u,
+    schoolId: u.schoolId || schoolId,
+    role:
+      u.role === "tutor"
+        ? "teacher"
+        : u.role === "director"
+          ? "admin"
+          : u.role || "student",
+  }));
+
+  db.students = (db.students || []).map((s: any) => ({
+    ...s,
+    schoolId: s.schoolId || schoolId,
+    teacherIds: s.teacherIds || (s.id === "stu-1" ? ["tutor-1"] : s.id === "stu-2" ? ["teacher-2"] : []),
+  }));
+
+  db.leads = ensureSchool(db.leads);
+  db.lessons = ensureSchool(db.lessons);
+  db.conversations = ensureSchool(db.conversations);
+  db.materials = ensureSchool(db.materials);
+  db.homeworks = ensureSchool(db.homeworks);
+  db.packages = ensureSchool(db.packages);
+  db.payments = ensureSchool(db.payments);
+  db.rooms = ensureSchool(db.rooms);
+  db.studentApplications = ensureSchool(db.studentApplications);
+  db.tutorApplications = ensureSchool(db.tutorApplications);
+
+  const emptyKeys = [
+    "schools",
+    "users",
+    "students",
+    "leads",
+    "lessons",
+    "conversations",
+    "messages",
+    "materials",
+    "homeworks",
+    "packages",
+    "payments",
+    "rooms",
+    "availability",
+    "unavailability",
+    "studentApplications",
+    "tutorApplications",
+    "sessionFeedback",
+    "ledger",
+    "auditLogs",
+    "notifications",
+    "classrooms",
+  ];
+  for (const k of emptyKeys) {
+    if (!Array.isArray(db[k])) db[k] = defaultDB[k] || [];
   }
-  if (!merged.availability?.length) {
-    const mk = (
-      ownerId: string,
-      ownerType: string,
-      weekday: number,
-      startHm: string,
-      endHm: string
-    ) => ({
-      id: `av-${ownerId}-${weekday}-${startHm}`,
-      ownerId,
-      ownerType,
-      timezone: "Europe/Moscow",
-      weekday,
-      startHm,
-      endHm,
-    });
-    merged.availability = [];
-    for (let d = 0; d < 5; d++) {
-      merged.availability.push(mk("tutor-1", "tutor", d, "09:00", "18:00"));
-      merged.availability.push(mk("stu-1", "student", d, "10:00", "17:00"));
-    }
+
+  // seed parent if missing
+  if (!db.users.some((u: any) => u.role === "parent")) {
+    db.users.push(defaultDB.users.find((u: any) => u.role === "parent"));
   }
-  for (const key of Object.keys(empty)) {
-    if (!Array.isArray(merged[key])) merged[key] = [];
+  if (!db.users.some((u: any) => u.role === "admin")) {
+    db.users.push(defaultDB.users.find((u: any) => u.role === "admin"));
   }
-  return merged as DB;
+
+  return db as DB;
 }
 
-/** Process-local cache so serverless instances keep writes for the warm lifetime */
 let memory: DB | null = null;
 let writeQueue: Promise<void> = Promise.resolve();
 
 async function ensureDB(): Promise<void> {
   if (memory) return;
-  const dir = path.dirname(DATA_PATH);
   try {
-    await fs.mkdir(dir, { recursive: true });
+    await fs.mkdir(path.dirname(DATA_PATH), { recursive: true });
   } catch {
-    /* /tmp always exists */
+    /* ok */
   }
   try {
     const raw = await fs.readFile(DATA_PATH, "utf-8");
     memory = migrate(JSON.parse(raw));
   } catch {
-    memory = migrate(defaultDB);
+    memory = migrate(JSON.parse(JSON.stringify(defaultDB)));
     try {
       await fs.writeFile(DATA_PATH, JSON.stringify(memory, null, 2), "utf-8");
     } catch {
-      /* memory-only fallback */
+      /* memory only */
     }
   }
 }
@@ -275,11 +346,10 @@ export async function writeDB(db: DB): Promise<void> {
   memory = db;
   writeQueue = writeQueue.then(async () => {
     try {
-      const dir = path.dirname(DATA_PATH);
-      await fs.mkdir(dir, { recursive: true });
+      await fs.mkdir(path.dirname(DATA_PATH), { recursive: true });
       await fs.writeFile(DATA_PATH, JSON.stringify(db, null, 2), "utf-8");
     } catch (e) {
-      console.error("writeDB filesystem failed, using memory only", e);
+      console.error("writeDB fs failed", e);
     }
   });
   await writeQueue;

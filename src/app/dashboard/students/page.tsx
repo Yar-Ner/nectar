@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/auth";
 "use client";
 
 import { useEffect, useState } from "react";
@@ -24,7 +25,7 @@ export default function StudentsPage() {
   });
 
   function load() {
-    fetch("/api/students")
+    apiFetch("/api/students")
       .then((r) => r.json())
       .then(setStudents);
   }
@@ -41,7 +42,7 @@ export default function StudentsPage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    await fetch("/api/students", {
+    await apiFetch("/api/students", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -66,7 +67,7 @@ export default function StudentsPage() {
   }
 
   async function updateStatus(id: string, status: string) {
-    await fetch("/api/students", {
+    await apiFetch("/api/students", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status }),
@@ -77,7 +78,7 @@ export default function StudentsPage() {
 
   async function saveNotes() {
     if (!selected) return;
-    const res = await fetch("/api/students", {
+    const res = await apiFetch("/api/students", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: selected.id, notes: editNotes }),
@@ -88,7 +89,7 @@ export default function StudentsPage() {
   }
 
   async function openChat(studentId: string) {
-    await fetch("/api/messages", {
+    await apiFetch("/api/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

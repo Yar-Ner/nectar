@@ -53,6 +53,8 @@ export default function SettingsPanel({ title = "Настройки" }: { title?
         email: data.user.email,
         role: data.user.role,
         name: data.user.name,
+        schoolId: data.user.schoolId || user.schoolId || "school-1",
+        childStudentIds: data.user.childStudentIds || user.childStudentIds,
       } as SessionUser;
       saveSession(next);
       setUser(next);

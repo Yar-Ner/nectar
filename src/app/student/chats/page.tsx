@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import ChatThread from "@/components/ChatThread";
-import { clearSession, getSession, type SessionUser } from "@/lib/auth";
+import { clearSession, getSession, type SessionUser , apiFetch} from "@/lib/auth";
 import type { Conversation, Message, Student } from "@/lib/types";
 
 export default function StudentChatsPage() {
@@ -37,7 +37,7 @@ export default function StudentChatsPage() {
 
     (async () => {
       try {
-        const list: Student[] = await fetch("/api/students").then((r) => r.json());
+        const list: Student[] = await apiFetch("/api/students").then((r) => r.json());
         const st =
           list.find((x) => x.userId === s.id) ||
           list.find((x) => x.email && x.email === s.email) ||
@@ -49,7 +49,7 @@ export default function StudentChatsPage() {
         setStudent(st);
         let convs = await load(st.id);
         if (convs.length === 0) {
-          const res = await fetch("/api/messages", {
+          const res = await apiFetch("/api/messages", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -96,7 +96,7 @@ export default function StudentChatsPage() {
     attachmentType?: "image" | "audio";
   }) {
     if (!student || !session) throw new Error("Нет сессии");
-    const res = await fetch("/api/messages", {
+    const res = await apiFetch("/api/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

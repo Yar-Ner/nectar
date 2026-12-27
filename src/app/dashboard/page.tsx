@@ -1,3 +1,5 @@
+import SchoolPulse from "@/components/SchoolPulse";
+import { apiFetch } from "@/lib/auth";
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -70,9 +72,9 @@ export default function DashboardPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/students").then((r) => r.json()),
-      fetch("/api/lessons").then((r) => r.json()),
-      fetch("/api/payments").then((r) => r.json()).catch(() => ({ packages: [] })),
+      apiFetch("/api/students").then((r) => r.json()),
+      apiFetch("/api/lessons").then((r) => r.json()),
+      apiFetch("/api/payments").then((r) => r.json()).catch(() => ({ packages: [] })),
     ]).then(([s, les, pay]) => {
       setStudents(Array.isArray(s) ? s : []);
       setLessons(Array.isArray(les) ? les : []);
@@ -162,6 +164,8 @@ export default function DashboardPage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
+      <SchoolPulse />
+
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Мой день</h1>

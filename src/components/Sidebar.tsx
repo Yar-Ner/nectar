@@ -2,39 +2,68 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { getSession, clearSession, type SessionUser } from "@/lib/auth";
+import { useEffect, useMemo, useState } from "react";
+import { getSession, clearSession, apiFetch, type SessionUser } from "@/lib/auth";
+import NotificationBell from "@/components/NotificationBell";
 
-const links = [
-  { href: "/dashboard", label: "Дашборд", icon: "📊", exact: true },
-  { href: "/dashboard/leads", label: "Заявки", icon: "📥" },
-  { href: "/dashboard/students", label: "Ученики", icon: "👥" },
-  { href: "/dashboard/schedule", label: "Расписание", icon: "📅" },
-  { href: "/dashboard/chats", label: "Чаты", icon: "💬" },
-  { href: "/dashboard/materials", label: "Материалы", icon: "📚" },
-  { href: "/dashboard/finance", label: "Финансы", icon: "💳" },
-  { href: "/dashboard/admin", label: "Админ", icon: "🛡️" },
-  { href: "/dashboard/settings", label: "Профиль и тема", icon: "⚙️" },
+type NavLink = { href: string; label: string; icon: string; exact?: boolean; roles: string[] };
+
+const ALL_LINKS: NavLink[] = [
+  { href: "/dashboard", label: "Дашборд", icon: "📊", exact: true, roles: ["admin", "teacher"] },
+  { href: "/dashboard/leads", label: "Заявки", icon: "📥", roles: ["admin"] },
+  { href: "/dashboard/students", label: "Ученики", icon: "👥", roles: ["admin", "teacher"] },
+  { href: "/dashboard/schedule", label: "Расписание", icon: "📅", roles: ["admin", "teacher"] },
+  { href: "/dashboard/chats", label: "Чаты", icon: "💬", roles: ["admin", "teacher"] },
+  { href: "/dashboard/materials", label: "Материалы", icon: "📚", roles: ["admin", "teacher"] },
+  { href: "/dashboard/finance", label: "Финансы", icon: "💳", roles: ["admin"] },
+  { href: "/dashboard/admin", label: "Управление школой", icon: "🛡️", roles: ["admin"] },
+  { href: "/dashboard/settings", label: "Профиль и тема", icon: "⚙️", roles: ["admin", "teacher"] },
 ];
+
+const ROLE_LABEL: Record<string, string> = {
+  admin: "Администратор",
+  teacher: "Преподаватель",
+  tutor: "Преподаватель",
+};
 
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(null);
+  const [schoolName, setSchoolName] = useState("");
   const [newLeads, setNewLeads] = useState(0);
   const [open, setOpen] = useState(false);
 
+  const role = user?.role === "tutor" ? "teacher" : user?.role || "";
+
+  const links = useMemo(
+    () => ALL_LINKS.filter((l) => l.roles.includes(role)),
+    [role]
+  );
+
   useEffect(() => {
     const s = getSession();
-    if (!s || s.role === "student") {
+    if (!s || s.role === "student" || s.role === "parent") {
       router.replace("/login");
       return;
     }
     setUser(s);
-    fetch("/api/leads")
+    apiFetch("/api/schools")
       .then((r) => r.json())
-      .then((leads) => setNewLeads(leads.filter((l: { status: string }) => l.status === "new").length))
+      .then((d) => setSchoolName(d.school?.name || ""))
       .catch(() => {});
+    if (s.role === "admin") {
+      apiFetch("/api/leads")
+        .then((r) => r.json())
+        .then((leads) =>
+          setNewLeads(
+            (Array.isArray(leads) ? leads : []).filter(
+              (l: { status: string }) => l.status === "new"
+            ).length
+          )
+        )
+        .catch(() => {});
+    }
   }, [router, pathname]);
 
   function logout() {
@@ -44,11 +73,15 @@ export default function Sidebar() {
 
   const nav = (
     <>
-      <div className="flex h-14 items-center gap-2 border-b border-slate-100 px-4">
-        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-blue-600 text-xs font-bold text-white">
-          УШ
-        </span>
-        <span className="font-semibold text-slate-900">Умная Школа</span>
+      <div className="flex h-14 flex-col justify-center border-b border-slate-100 px-4">
+        <div className="flex items-center gap-2">
+          <span className="flex h-7 w-7 items-center justify-center rounded-md bg-blue-600 text-xs font-bold text-white">
+            УШ
+          </span>
+          <span className="truncate font-semibold text-slate-900">
+            {schoolName || "Онлайн-школа"}
+          </span>
+        </div>
       </div>
       <nav className="flex-1 space-y-0.5 overflow-auto p-2">
         {links.map((l) => {
@@ -76,9 +109,14 @@ export default function Sidebar() {
         })}
       </nav>
       <div className="border-t border-slate-100 p-3">
+        <div className="mb-2 flex justify-end">
+          <NotificationBell />
+        </div>
         <div className="rounded-lg bg-slate-50 px-3 py-2">
           <div className="text-xs font-medium text-slate-900">{user?.name || "…"}</div>
-          <div className="text-xs text-slate-500">{user?.email || ""}</div>
+          <div className="text-[10px] text-slate-500">
+            {ROLE_LABEL[role] || role} · {user?.email}
+          </div>
         </div>
         <button
           onClick={logout}
@@ -92,7 +130,6 @@ export default function Sidebar() {
 
   return (
     <>
-      {/* Mobile top bar */}
       <div className="fixed inset-x-0 top-0 z-40 flex h-12 items-center gap-3 border-b border-slate-200 bg-white px-3 lg:hidden">
         <button
           onClick={() => setOpen(true)}
@@ -100,10 +137,13 @@ export default function Sidebar() {
         >
           ☰
         </button>
-        <span className="font-semibold text-slate-900">Умная Школа</span>
+        <span className="truncate font-semibold text-slate-900">
+          {schoolName || "Онлайн-школа"}
+        </span>
+        <div className="ml-auto">
+          <NotificationBell />
+        </div>
       </div>
-
-      {/* Mobile overlay */}
       {open && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
@@ -112,8 +152,6 @@ export default function Sidebar() {
           </aside>
         </div>
       )}
-
-      {/* Desktop sidebar */}
       <aside className="hidden w-56 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
         {nav}
       </aside>

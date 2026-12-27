@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/auth";
 "use client";
 
 import { useEffect, useState } from "react";
@@ -15,8 +16,8 @@ export default function FinancePage() {
 
   function load() {
     Promise.all([
-      fetch("/api/payments").then((r) => r.json()),
-      fetch("/api/students").then((r) => r.json()),
+      apiFetch("/api/payments").then((r) => r.json()),
+      apiFetch("/api/students").then((r) => r.json()),
     ]).then(([data, s]) => {
       setPayments(data.payments);
       setPackages(data.packages);
@@ -34,7 +35,7 @@ export default function FinancePage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    await fetch("/api/payments", {
+    await apiFetch("/api/payments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

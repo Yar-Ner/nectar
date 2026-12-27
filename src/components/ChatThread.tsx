@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatTime } from "@/lib/utils";
+import { apiFetch, getSession } from "@/lib/auth";
 import type { Message } from "@/lib/types";
 
 type Props = {
