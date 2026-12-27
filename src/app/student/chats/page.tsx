@@ -1,75 +1,88 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import ChatThread from "@/components/ChatThread";
-import { clearSession, getSession } from "@/lib/auth";
+import { clearSession, getSession, type SessionUser } from "@/lib/auth";
 import type { Conversation, Message, Student } from "@/lib/types";
 
 export default function StudentChatsPage() {
+  const [session, setSession] = useState<SessionUser | null>(null);
   const [student, setStudent] = useState<Student | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const session = typeof window !== "undefined" ? getSession() : null;
+  const [error, setError] = useState("");
 
-  async function resolveStudent(): Promise<Student | null> {
-    const s = getSession();
-    if (!s || s.role !== "student") {
-      window.location.href = "/login";
-      return null;
-    }
-    const list: Student[] = await fetch("/api/students").then((r) => r.json());
-    const st =
-      list.find((x) => x.userId === s.id) ||
-      list.find((x) => x.email && x.email === s.email) ||
-      null;
-    return st;
-  }
-
-  async function load(studentId: string) {
-    const data = await fetch(`/api/messages?studentId=${encodeURIComponent(studentId)}`).then(
-      (r) => r.json()
-    );
+  const load = useCallback(async (studentId: string) => {
+    const data = await fetch(
+      `/api/messages?studentId=${encodeURIComponent(studentId)}`
+    ).then((r) => r.json());
     const convs: Conversation[] = [...(data.conversations || [])].sort((a, b) =>
       b.lastMessageAt.localeCompare(a.lastMessageAt)
     );
     setConversations(convs);
     setMessages(data.messages || []);
-    if (!activeId && convs.length) setActiveId(convs[0].id);
     return convs;
-  }
-
-  useEffect(() => {
-    (async () => {
-      const st = await resolveStudent();
-      if (!st) return;
-      setStudent(st);
-      const convs = await load(st.id);
-      // auto-open / create conversation with tutor
-      if (convs.length === 0) {
-        await fetch("/api/messages", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            studentId: st.id,
-            body: "Здравствуйте!",
-            senderId: getSession()?.id || "student-user-1",
-            senderRole: "student",
-          }),
-        });
-        await load(st.id);
-      }
-      setLoading(false);
-    })();
   }, []);
 
   useEffect(() => {
+    const s = getSession();
+    if (!s || s.role !== "student") {
+      window.location.href = "/login";
+      return;
+    }
+    setSession(s);
+
+    (async () => {
+      try {
+        const list: Student[] = await fetch("/api/students").then((r) => r.json());
+        const st =
+          list.find((x) => x.userId === s.id) ||
+          list.find((x) => x.email && x.email === s.email) ||
+          null;
+        if (!st) {
+          setLoading(false);
+          return;
+        }
+        setStudent(st);
+        let convs = await load(st.id);
+        if (convs.length === 0) {
+          const res = await fetch("/api/messages", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              studentId: st.id,
+              body: "Здравствуйте!",
+              senderId: s.id,
+              senderRole: "student",
+            }),
+          });
+          const msg = await res.json();
+          if (res.ok && msg.conversationId) {
+            setActiveId(msg.conversationId);
+          }
+          convs = await load(st.id);
+        }
+        if (convs[0]) setActiveId(convs[0].id);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Ошибка");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [load]);
+
+  useEffect(() => {
     if (!student) return;
-    const t = setInterval(() => load(student.id), 8000);
+    const t = setInterval(() => {
+      load(student.id).then((convs) => {
+        setActiveId((prev) => prev || convs[0]?.id || null);
+      });
+    }, 5000);
     return () => clearInterval(t);
-  }, [student]);
+  }, [student, load]);
 
   function convMessages(convId: string) {
     return messages
@@ -82,26 +95,24 @@ export default function StudentChatsPage() {
     attachmentUrl?: string;
     attachmentType?: "image" | "audio";
   }) {
-    if (!student) return;
-    let convId = activeId;
-    if (!convId) {
-      // will create via studentId
-    }
-    await fetch("/api/messages", {
+    if (!student || !session) throw new Error("Нет сессии");
+    const res = await fetch("/api/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        conversationId: convId || undefined,
+        conversationId: activeId || undefined,
         studentId: student.id,
         body: payload.body,
         attachmentUrl: payload.attachmentUrl,
         attachmentType: payload.attachmentType,
-        senderId: session?.id || student.userId || "student-user-1",
+        senderId: session.id,
         senderRole: "student",
       }),
     });
-    const convs = await load(student.id);
-    if (!activeId && convs[0]) setActiveId(convs[0].id);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Не удалось отправить");
+    if (data.conversationId) setActiveId(data.conversationId);
+    await load(student.id);
   }
 
   if (loading) {
@@ -112,8 +123,7 @@ export default function StudentChatsPage() {
     );
   }
 
-  const active = conversations.find((c) => c.id === activeId) || conversations[0];
-  const activeConvId = active?.id || activeId;
+  const activeConvId = activeId || conversations[0]?.id || null;
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
@@ -138,6 +148,9 @@ export default function StudentChatsPage() {
       </header>
 
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-2 py-4 sm:px-4">
+        {error && (
+          <p className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+        )}
         {!student ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-800">
             Профиль не привязан. Войдите как anna@demo.ru / demo123

@@ -33,9 +33,12 @@ export default function ChatThread({ messages, selfRole, selfId, onSend, disable
   async function submitText() {
     if (!text.trim() || sending) return;
     setSending(true);
+    setRecError("");
     try {
       await onSend({ body: text.trim() });
       setText("");
+    } catch (e) {
+      setRecError(e instanceof Error ? e.message : "Ошибка отправки");
     } finally {
       setSending(false);
     }
@@ -52,8 +55,11 @@ export default function ChatThread({ messages, selfRole, selfId, onSend, disable
     }
     const dataUrl = await readAsDataURL(file);
     setSending(true);
+    setRecError("");
     try {
       await onSend({ body: "", attachmentUrl: dataUrl, attachmentType: "image" });
+    } catch (e) {
+      setRecError(e instanceof Error ? e.message : "Ошибка отправки фото");
     } finally {
       setSending(false);
     }

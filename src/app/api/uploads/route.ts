@@ -62,7 +62,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Файл больше 8 МБ" }, { status: 400 });
   }
 
-  const dir = path.join(process.cwd(), "public", "uploads");
+  const isServerless = !!(
+    process.env.VERCEL || process.env.RENDER || process.env.AWS_LAMBDA_FUNCTION_NAME
+  );
+  // Prefer public/uploads locally; on serverless store under /tmp and serve via data URL fallback path
+  const dir = isServerless
+    ? path.join("/tmp", "ush-uploads")
+    : path.join(process.cwd(), "public", "uploads");
   await fs.mkdir(dir, { recursive: true });
 
   const safeBase = (fileName || "file")
@@ -72,7 +78,10 @@ export async function POST(req: NextRequest) {
   const stored = `${uid("f")}-${safeBase.endsWith(ext) ? safeBase : safeBase + ext}`;
   await fs.writeFile(path.join(dir, stored), buf);
 
-  const url = `/uploads/${stored}`;
+  // Local: static file. Serverless: embed as data URL so download still works without public FS
+  const url = isServerless
+    ? `data:${mime};base64,${buf.toString("base64")}`
+    : `/uploads/${stored}`;
   return NextResponse.json({
     url,
     fileName: fileName || stored,

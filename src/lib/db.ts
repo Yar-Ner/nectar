@@ -2,7 +2,16 @@ import { promises as fs } from "fs";
 import path from "path";
 import type { DB } from "./types";
 
-const DATA_PATH = path.join(process.cwd(), "data", "db.json");
+function resolveDataPath(): string {
+  if (process.env.DATA_PATH) return process.env.DATA_PATH;
+  // Vercel/Render: only /tmp is writable
+  if (process.env.VERCEL || process.env.RENDER || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join("/tmp", "ush-db.json");
+  }
+  return path.join(process.cwd(), "data", "db.json");
+}
+
+const DATA_PATH = resolveDataPath();
 
 const defaultDB: any = {
   users: [
@@ -35,9 +44,10 @@ const defaultDB: any = {
       subjects: ["Математика", "Физика"],
       status: "active",
       source: "Сайт",
-      notes: "Готовится к ОГЭ. Сильна в алгебре, слабее геометрия.",
       userId: "student-user-1",
-      createdAt: new Date(Date.now() - 30 * 86400000).toISOString(),
+      notes: "",
+      preferredFormat: "online",
+      createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     },
     {
@@ -46,22 +56,12 @@ const defaultDB: any = {
       phone: "+7 900 222-33-44",
       email: "maxim@mail.ru",
       grade: "11 класс",
-      subjects: ["Физика"],
+      subjects: ["Английский"],
       status: "active",
       source: "Рекомендация",
-      notes: "ЕГЭ, профиль.",
-      createdAt: new Date(Date.now() - 20 * 86400000).toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      id: "stu-3",
-      fullName: "Елена Смирнова",
-      phone: "+7 900 333-44-55",
-      grade: "7 класс",
-      subjects: ["Английский"],
-      status: "paused",
-      source: "Telegram",
-      createdAt: new Date(Date.now() - 10 * 86400000).toISOString(),
+      notes: "",
+      preferredFormat: "hybrid",
+      createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     },
   ],
@@ -69,80 +69,46 @@ const defaultDB: any = {
     {
       id: "lead-1",
       name: "Дмитрий",
-      phone: "+7 900 555-66-77",
+      phone: "+7 900 333-44-55",
       email: "dima@mail.ru",
-      about: "Нужна подготовка к ЕГЭ по математике",
+      about: "Нужна подготовка к ЕГЭ",
       subject: "Математика",
       status: "new",
-      createdAt: new Date(Date.now() - 2 * 3600000).toISOString(),
-    },
-    {
-      id: "lead-2",
-      name: "Ольга",
-      phone: "@olga_eng",
-      about: "Английский для ребёнка 5 класс",
-      subject: "Английский",
-      status: "in_progress",
-      createdAt: new Date(Date.now() - 86400000).toISOString(),
+      preferredFormat: "online",
+      createdAt: new Date().toISOString(),
     },
   ],
   lessons: [
     {
       id: "les-1",
       studentId: "stu-1",
-      startsAt: new Date(new Date().setHours(10, 0, 0, 0)).toISOString(),
+      tutorId: "tutor-1",
+      startsAt: new Date(Date.now() + 3600_000).toISOString(),
       durationMin: 60,
       subject: "Математика",
       format: "online",
-      meetingUrl: "https://meet.jit.si/demo-math",
+      meetingUrl: "https://meet.example.com/demo",
       status: "planned",
       createdAt: new Date().toISOString(),
     },
     {
       id: "les-2",
       studentId: "stu-2",
-      startsAt: new Date(new Date().setHours(12, 30, 0, 0)).toISOString(),
+      tutorId: "tutor-1",
+      startsAt: new Date(Date.now() + 7200_000).toISOString(),
       durationMin: 90,
-      subject: "Физика",
-      format: "offline",
+      subject: "Английский",
+      format: "online",
       status: "planned",
       createdAt: new Date().toISOString(),
-    },
-    {
-      id: "les-3",
-      studentId: "stu-1",
-      startsAt: new Date(new Date().setHours(16, 0, 0, 0)).toISOString(),
-      durationMin: 60,
-      subject: "Физика",
-      format: "online",
-      meetingUrl: "https://meet.jit.si/demo-phys",
-      status: "planned",
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: "les-4",
-      studentId: "stu-1",
-      startsAt: new Date(Date.now() - 2 * 86400000).toISOString(),
-      durationMin: 60,
-      subject: "Математика",
-      format: "online",
-      status: "completed",
-      comment: "Разобрали квадратные уравнения. ДЗ: задачи 12-18.",
-      createdAt: new Date(Date.now() - 3 * 86400000).toISOString(),
     },
   ],
   conversations: [
     {
       id: "conv-1",
       studentId: "stu-1",
-      lastMessageAt: new Date(Date.now() - 3600000).toISOString(),
-      createdAt: new Date(Date.now() - 20 * 86400000).toISOString(),
-    },
-    {
-      id: "conv-2",
-      studentId: "stu-2",
-      lastMessageAt: new Date(Date.now() - 86400000).toISOString(),
-      createdAt: new Date(Date.now() - 15 * 86400000).toISOString(),
+      lastMessageAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
     },
   ],
   messages: [
@@ -151,57 +117,38 @@ const defaultDB: any = {
       conversationId: "conv-1",
       senderId: "tutor-1",
       senderRole: "tutor",
-      body: "Привет! Завтра в 10:00 занимаемся. Ссылку скину утром.",
+      body: "Здравствуйте! Напишите, если есть вопросы по ДЗ.",
       isRead: true,
-      createdAt: new Date(Date.now() - 7200000).toISOString(),
+      createdAt: new Date(Date.now() - 86400_000).toISOString(),
     },
     {
       id: "msg-2",
       conversationId: "conv-1",
       senderId: "student-user-1",
       senderRole: "student",
-      body: "Хорошо, спасибо! Можно чуть раньше начать?",
+      body: "Хорошо, спасибо!",
       isRead: false,
-      createdAt: new Date(Date.now() - 3600000).toISOString(),
-    },
-    {
-      id: "msg-3",
-      conversationId: "conv-2",
-      senderId: "tutor-1",
-      senderRole: "tutor",
-      body: "Максим, не забудь тетрадь с формулами на занятие.",
-      isRead: true,
-      createdAt: new Date(Date.now() - 86400000).toISOString(),
+      createdAt: new Date(Date.now() - 86000_000).toISOString(),
     },
   ],
   materials: [
     {
       id: "mat-1",
-      title: "Квадратные уравнения — шпаргалка",
-      description: "Формулы и примеры",
-      fileUrl: "#",
+      title: "Формулы алгебры",
+      description: "Краткий конспект. Сайт справочник: https://example.com/math",
       studentIds: ["stu-1"],
-      createdAt: new Date(Date.now() - 5 * 86400000).toISOString(),
-    },
-    {
-      id: "mat-2",
-      title: "Законы Ньютона",
-      description: "Конспект для ЕГЭ",
-      fileUrl: "#",
-      studentIds: ["stu-2"],
-      createdAt: new Date(Date.now() - 3 * 86400000).toISOString(),
+      createdAt: new Date().toISOString(),
     },
   ],
   homeworks: [
     {
       id: "hw-1",
       studentId: "stu-1",
-      lessonId: "les-4",
-      title: "Задачи 12–18 по квадратным уравнениям",
-      description: "Решить из сборника, прислать фото",
-      dueAt: new Date(Date.now() + 2 * 86400000).toISOString(),
+      title: "Упражнения 12–15",
+      description: "Решить задачи. Подробности: https://example.com/hw",
+      dueAt: new Date(Date.now() + 3 * 86400_000).toISOString(),
       status: "assigned",
-      createdAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+      createdAt: new Date().toISOString(),
     },
   ],
   packages: [
@@ -210,40 +157,18 @@ const defaultDB: any = {
       studentId: "stu-1",
       lessonsTotal: 8,
       lessonsLeft: 5,
-      validUntil: new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10),
-      createdAt: new Date(Date.now() - 25 * 86400000).toISOString(),
-    },
-    {
-      id: "pkg-2",
-      studentId: "stu-2",
-      lessonsTotal: 4,
-      lessonsLeft: 1,
-      createdAt: new Date(Date.now() - 14 * 86400000).toISOString(),
+      createdAt: new Date().toISOString(),
     },
   ],
-  payments: [
-    {
-      id: "pay-1",
-      studentId: "stu-1",
-      packageId: "pkg-1",
-      amount: 12000,
-      currency: "RUB",
-      method: "Перевод",
-      paidAt: new Date(Date.now() - 25 * 86400000).toISOString(),
-      comment: "Абонемент 8 занятий",
-      createdAt: new Date(Date.now() - 25 * 86400000).toISOString(),
-    },
-    {
-      id: "pay-2",
-      studentId: "stu-2",
-      packageId: "pkg-2",
-      amount: 6000,
-      currency: "RUB",
-      method: "Наличные",
-      paidAt: new Date(Date.now() - 14 * 86400000).toISOString(),
-      createdAt: new Date(Date.now() - 14 * 86400000).toISOString(),
-    },
-  ],
+  payments: [],
+  rooms: [],
+  availability: [],
+  unavailability: [],
+  studentApplications: [],
+  tutorApplications: [],
+  sessionFeedback: [],
+  ledger: [],
+  auditLogs: [],
 };
 
 function migrate(db: any): DB {
@@ -256,17 +181,46 @@ function migrate(db: any): DB {
     sessionFeedback: [] as any[],
     ledger: [] as any[],
     auditLogs: [] as any[],
+    materials: [] as any[],
+    homeworks: [] as any[],
+    packages: [] as any[],
+    payments: [] as any[],
+    messages: [] as any[],
+    conversations: [] as any[],
+    lessons: [] as any[],
+    students: [] as any[],
+    leads: [] as any[],
+    users: [] as any[],
   };
   const merged = { ...empty, ...db };
   if (!merged.rooms?.length) {
     merged.rooms = [
-      { id: "room-1", name: "Кабинет 101", capacity: 6, location: "1 этаж", equipment: ["доска", "проектор"], active: true },
-      { id: "room-2", name: "Кабинет 203", capacity: 4, location: "2 этаж", equipment: ["доска"], active: true },
+      {
+        id: "room-1",
+        name: "Кабинет 101",
+        capacity: 6,
+        location: "1 этаж",
+        equipment: ["доска", "проектор"],
+        active: true,
+      },
+      {
+        id: "room-2",
+        name: "Кабинет 203",
+        capacity: 4,
+        location: "2 этаж",
+        equipment: ["доска"],
+        active: true,
+      },
     ];
   }
   if (!merged.availability?.length) {
-    // Mon-Fri 9-18 tutor, student sample
-    const mk = (ownerId: string, ownerType: string, weekday: number, startHm: string, endHm: string) => ({
+    const mk = (
+      ownerId: string,
+      ownerType: string,
+      weekday: number,
+      startHm: string,
+      endHm: string
+    ) => ({
       id: `av-${ownerId}-${weekday}-${startHm}`,
       ownerId,
       ownerType,
@@ -287,29 +241,50 @@ function migrate(db: any): DB {
   return merged as DB;
 }
 
+/** Process-local cache so serverless instances keep writes for the warm lifetime */
+let memory: DB | null = null;
+let writeQueue: Promise<void> = Promise.resolve();
+
 async function ensureDB(): Promise<void> {
+  if (memory) return;
   const dir = path.dirname(DATA_PATH);
-  await fs.mkdir(dir, { recursive: true });
   try {
-    await fs.access(DATA_PATH);
+    await fs.mkdir(dir, { recursive: true });
   } catch {
-    const seed = migrate(defaultDB as any);
-    await fs.writeFile(DATA_PATH, JSON.stringify(seed, null, 2), "utf-8");
+    /* /tmp always exists */
+  }
+  try {
+    const raw = await fs.readFile(DATA_PATH, "utf-8");
+    memory = migrate(JSON.parse(raw));
+  } catch {
+    memory = migrate(defaultDB);
+    try {
+      await fs.writeFile(DATA_PATH, JSON.stringify(memory, null, 2), "utf-8");
+    } catch {
+      /* memory-only fallback */
+    }
   }
 }
 
 export async function readDB(): Promise<DB> {
   await ensureDB();
-  const raw = await fs.readFile(DATA_PATH, "utf-8");
-  const db = migrate(JSON.parse(raw));
-  return db;
+  return memory as DB;
 }
 
 export async function writeDB(db: DB): Promise<void> {
-  await ensureDB();
-  await fs.writeFile(DATA_PATH, JSON.stringify(db, null, 2), "utf-8");
+  memory = db;
+  writeQueue = writeQueue.then(async () => {
+    try {
+      const dir = path.dirname(DATA_PATH);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(DATA_PATH, JSON.stringify(db, null, 2), "utf-8");
+    } catch (e) {
+      console.error("writeDB filesystem failed, using memory only", e);
+    }
+  });
+  await writeQueue;
 }
 
-export function uid(prefix = "id"): string {
+export function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }

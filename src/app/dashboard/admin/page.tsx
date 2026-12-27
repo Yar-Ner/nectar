@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 
 type Room = {
   id: string;
@@ -37,41 +38,68 @@ type TutorApp = {
   createdAt: string;
 };
 
-type Audit = {
-  id: string;
-  actorId: string;
-  action: string;
-  entityType: string;
-  entityId: string;
-  createdAt: string;
+type Overview = {
+  students: number;
+  activeStudents: number;
+  leadsNew: number;
+  lessonsPlanned: number;
+  homeworksOpen: number;
+  messages: number;
+  packagesLow: number;
 };
 
 export default function AdminPage() {
-  const [tab, setTab] = useState<"students" | "tutors" | "rooms" | "audit">("students");
+  const [tab, setTab] = useState<"overview" | "students" | "tutors" | "rooms">("overview");
   const [studentApps, setStudentApps] = useState<StudentApp[]>([]);
   const [tutorApps, setTutorApps] = useState<TutorApp[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
-  const [audit, setAudit] = useState<Audit[]>([]);
-  const [roomForm, setRoomForm] = useState({ name: "", capacity: "4", location: "", equipment: "" });
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [roomForm, setRoomForm] = useState({
+    name: "",
+    capacity: "4",
+    location: "",
+    equipment: "",
+  });
   const [rate, setRate] = useState("1500");
+  const [lastSync, setLastSync] = useState<string>("");
 
-  function load() {
-    fetch("/api/applications")
-      .then((r) => r.json())
-      .then((d) => {
-        setStudentApps(d.students || []);
-        setTutorApps(d.tutors || []);
-      });
-    fetch("/api/rooms")
-      .then((r) => r.json())
-      .then(setRooms);
-    // audit is inside db — expose via rooms reuse or lightweight fetch from a dedicated path;
-    // for now derive from applications responses after actions; optional GET later
-  }
+  const load = useCallback(async () => {
+    const [apps, roomsData, students, leads, lessons, materials, payments, messages] =
+      await Promise.all([
+        fetch("/api/applications").then((r) => r.json()),
+        fetch("/api/rooms").then((r) => r.json()),
+        fetch("/api/students").then((r) => r.json()),
+        fetch("/api/leads").then((r) => r.json()),
+        fetch("/api/lessons").then((r) => r.json()),
+        fetch("/api/materials").then((r) => r.json()),
+        fetch("/api/payments").then((r) => r.json()),
+        fetch("/api/messages").then((r) => r.json()),
+      ]);
+    setStudentApps(apps.students || []);
+    setTutorApps(apps.tutors || []);
+    setRooms(roomsData || []);
+    const pkgs = payments.packages || [];
+    setOverview({
+      students: (students || []).length,
+      activeStudents: (students || []).filter((s: { status: string }) => s.status === "active")
+        .length,
+      leadsNew: (leads || []).filter((l: { status: string }) => l.status === "new").length,
+      lessonsPlanned: (lessons || []).filter((l: { status: string }) => l.status === "planned")
+        .length,
+      homeworksOpen: (materials.homeworks || []).filter(
+        (h: { status: string }) => h.status === "assigned" || h.status === "submitted"
+      ).length,
+      messages: (messages.messages || []).length,
+      packagesLow: pkgs.filter((p: { lessonsLeft: number }) => p.lessonsLeft <= 2).length,
+    });
+    setLastSync(new Date().toLocaleTimeString("ru-RU"));
+  }, []);
 
   useEffect(() => {
     load();
-  }, []);
+    const t = setInterval(load, 10000);
+    return () => clearInterval(t);
+  }, [load]);
 
   async function approveStudent(id: string) {
     await fetch("/api/applications", {
@@ -143,6 +171,7 @@ export default function AdminPage() {
   }
 
   const tabs = [
+    { id: "overview" as const, label: "Сводка" },
     { id: "students" as const, label: "Заявки учеников" },
     { id: "tutors" as const, label: "Заявки преподавателей" },
     { id: "rooms" as const, label: "Кабинеты" },
@@ -150,9 +179,21 @@ export default function AdminPage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
-      <h1 className="mb-2 text-2xl font-bold text-slate-900">Панель администратора</h1>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold text-slate-900">Панель администратора</h1>
+        <div className="flex items-center gap-2 text-xs text-slate-400">
+          {lastSync && <span>обновлено {lastSync}</span>}
+          <button
+            type="button"
+            onClick={() => load()}
+            className="rounded border border-slate-200 px-2 py-1 hover:bg-slate-50"
+          >
+            Обновить
+          </button>
+        </div>
+      </div>
       <p className="mb-6 text-sm text-slate-500">
-        Модерация заявок, кабинеты офлайн-занятий, контроль назначений
+        Модерация заявок, кабинеты и сводка по разделам платформы (автообновление 10 с)
       </p>
 
       <div className="mb-6 flex flex-wrap gap-2">
@@ -161,13 +202,68 @@ export default function AdminPage() {
             key={t.id}
             onClick={() => setTab(t.id)}
             className={`rounded-full px-4 py-1.5 text-sm font-medium ${
-              tab === t.id ? "bg-blue-600 text-white" : "bg-white text-slate-600 border border-slate-200"
+              tab === t.id
+                ? "bg-blue-600 text-white"
+                : "border border-slate-200 bg-white text-slate-600"
             }`}
           >
             {t.label}
           </button>
         ))}
       </div>
+
+      {tab === "overview" && overview && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            { label: "Учеников", value: overview.students, href: "/dashboard/students" },
+            { label: "Активных", value: overview.activeStudents, href: "/dashboard/students" },
+            { label: "Новых заявок (лиды)", value: overview.leadsNew, href: "/dashboard/leads" },
+            {
+              label: "Занятий запланировано",
+              value: overview.lessonsPlanned,
+              href: "/dashboard/schedule",
+            },
+            {
+              label: "Открытых ДЗ",
+              value: overview.homeworksOpen,
+              href: "/dashboard/materials",
+            },
+            { label: "Сообщений в чатах", value: overview.messages, href: "/dashboard/chats" },
+            {
+              label: "Абонементы ≤2 урока",
+              value: overview.packagesLow,
+              href: "/dashboard/finance",
+            },
+            {
+              label: "Заявки анкет",
+              value: studentApps.filter((a) => a.status === "new").length,
+              href: "#",
+              onClick: () => setTab("students"),
+            },
+          ].map((s) =>
+            s.onClick ? (
+              <button
+                key={s.label}
+                type="button"
+                onClick={s.onClick}
+                className="rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm hover:border-blue-200"
+              >
+                <div className="text-2xl font-bold text-slate-900">{s.value}</div>
+                <div className="mt-1 text-sm text-slate-500">{s.label}</div>
+              </button>
+            ) : (
+              <Link
+                key={s.label}
+                href={s.href}
+                className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-blue-200"
+              >
+                <div className="text-2xl font-bold text-slate-900">{s.value}</div>
+                <div className="mt-1 text-sm text-slate-500">{s.label}</div>
+              </Link>
+            )
+          )}
+        </div>
+      )}
 
       {tab === "students" && (
         <div className="space-y-3">
@@ -307,7 +403,10 @@ export default function AdminPage() {
               <p className="text-sm text-slate-400">Кабинетов пока нет</p>
             )}
           </div>
-          <form onSubmit={addRoom} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <form
+            onSubmit={addRoom}
+            className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+          >
             <h2 className="mb-3 font-semibold text-slate-900">Новый кабинет</h2>
             <div className="space-y-3 text-sm">
               <input

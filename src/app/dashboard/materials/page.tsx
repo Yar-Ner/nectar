@@ -1,15 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDate, statusLabels, statusColors } from "@/lib/utils";
 import { uploadFile } from "@/lib/upload";
+import { LinkifiedText } from "@/lib/linkify";
 import type { Material, Homework, Student } from "@/lib/types";
+
+type ViewMode = "grid" | "list";
 
 export default function MaterialsPage() {
   const [materials, setMaterials] = useState<Material[]>([]);
   const [homeworks, setHomeworks] = useState<Homework[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [tab, setTab] = useState<"materials" | "homework">("materials");
+  const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
     title: "",
@@ -23,6 +27,10 @@ export default function MaterialsPage() {
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [grade, setGrade] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({ title: "", description: "" });
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function load() {
     Promise.all([
@@ -37,10 +45,56 @@ export default function MaterialsPage() {
 
   useEffect(() => {
     load();
+    try {
+      const v = localStorage.getItem("materials-view") as ViewMode | null;
+      if (v === "grid" || v === "list") setViewMode(v);
+    } catch {
+      /* ignore */
+    }
   }, []);
+
+  function setView(v: ViewMode) {
+    setViewMode(v);
+    localStorage.setItem("materials-view", v);
+  }
 
   function studentName(id: string) {
     return students.find((s) => s.id === id)?.fullName || "—";
+  }
+
+  const persistMaterial = useCallback(async (id: string, patch: Partial<Material>) => {
+    setSaveState("saving");
+    try {
+      const res = await fetch("/api/materials", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "material", id, ...patch }),
+      });
+      if (!res.ok) throw new Error("fail");
+      const updated = await res.json();
+      setMaterials((prev) => prev.map((m) => (m.id === id ? { ...m, ...updated } : m)));
+      setSaveState("saved");
+      setTimeout(() => setSaveState("idle"), 1500);
+    } catch {
+      setSaveState("error");
+    }
+  }, []);
+
+  function startEdit(m: Material) {
+    setEditingId(m.id);
+    setEditDraft({ title: m.title, description: m.description || "" });
+  }
+
+  function onEditField(field: "title" | "description", value: string) {
+    setEditDraft((d) => ({ ...d, [field]: value }));
+    if (!editingId) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      persistMaterial(editingId, {
+        title: field === "title" ? value : editDraft.title,
+        description: field === "description" ? value : editDraft.description,
+      });
+    }, 500);
   }
 
   async function create(e: React.FormEvent) {
@@ -120,7 +174,7 @@ export default function MaterialsPage() {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Материалы и ДЗ</h1>
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               onClick={() => setTab("materials")}
               className={`rounded-full px-3 py-1 text-sm font-medium ${tab === "materials" ? "bg-blue-100 text-blue-700" : "text-slate-500"}`}
@@ -133,6 +187,33 @@ export default function MaterialsPage() {
             >
               Домашние задания
             </button>
+            {tab === "materials" && (
+              <div className="ml-2 flex rounded-lg border border-slate-200 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setView("grid")}
+                  className={`rounded-md px-2.5 py-1 font-medium ${viewMode === "grid" ? "bg-slate-900 text-white" : "text-slate-500"}`}
+                >
+                  Сетка
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView("list")}
+                  className={`rounded-md px-2.5 py-1 font-medium ${viewMode === "list" ? "bg-slate-900 text-white" : "text-slate-500"}`}
+                >
+                  Список
+                </button>
+              </div>
+            )}
+            {saveState === "saving" && (
+              <span className="text-xs text-slate-400">Сохранение…</span>
+            )}
+            {saveState === "saved" && (
+              <span className="text-xs text-emerald-600">Сохранено</span>
+            )}
+            {saveState === "error" && (
+              <span className="text-xs text-red-600">Ошибка сохранения</span>
+            )}
           </div>
         </div>
         <button
@@ -144,31 +225,90 @@ export default function MaterialsPage() {
       </div>
 
       {tab === "materials" && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {materials.map((m) => (
-            <div key={m.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h3 className="font-semibold text-slate-900">{m.title}</h3>
-              {m.description && <p className="mt-1 text-sm text-slate-500">{m.description}</p>}
-              {m.fileUrl && (
-                <a
-                  href={m.fileUrl}
-                  download={m.fileName || true}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:underline"
+        <div
+          className={
+            viewMode === "grid"
+              ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+              : "space-y-2"
+          }
+        >
+          {materials.map((m) => {
+            const editing = editingId === m.id;
+            return (
+              <div
+                key={m.id}
+                className={`rounded-xl border border-slate-200 bg-white p-5 shadow-sm ${
+                  viewMode === "list" ? "flex flex-col sm:flex-row sm:items-start sm:gap-4" : ""
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  {editing ? (
+                    <>
+                      <input
+                        value={editDraft.title}
+                        onChange={(e) => onEditField("title", e.target.value)}
+                        onBlur={() =>
+                          persistMaterial(m.id, {
+                            title: editDraft.title,
+                            description: editDraft.description,
+                          })
+                        }
+                        className="w-full rounded border border-slate-200 px-2 py-1 text-sm font-semibold"
+                      />
+                      <textarea
+                        value={editDraft.description}
+                        onChange={(e) => onEditField("description", e.target.value)}
+                        onBlur={() =>
+                          persistMaterial(m.id, {
+                            title: editDraft.title,
+                            description: editDraft.description,
+                          })
+                        }
+                        rows={3}
+                        className="mt-2 w-full rounded border border-slate-200 px-2 py-1 text-sm"
+                        placeholder="Описание, можно вставлять https://ссылки"
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <h3 className="font-semibold text-slate-900">{m.title}</h3>
+                      {m.description && (
+                        <p className="mt-1 text-sm text-slate-500">
+                          <LinkifiedText text={m.description} />
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {m.fileUrl && (
+                    <a
+                      href={m.fileUrl}
+                      download={m.fileName || undefined}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:underline"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      📎 {m.fileName || "Открыть / скачать файл"}
+                    </a>
+                  )}
+                  <div className="mt-3 text-xs text-slate-400">
+                    {m.studentIds.length > 0
+                      ? m.studentIds.map(studentName).join(", ")
+                      : "Для всех"}
+                    {" · "}
+                    {formatDate(m.createdAt)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => (editing ? setEditingId(null) : startEdit(m))}
+                  className="mt-3 shrink-0 self-start rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 sm:mt-0"
                 >
-                  📎 {m.fileName || "Скачать файл"}
-                </a>
-              )}
-              <div className="mt-3 text-xs text-slate-400">
-                {m.studentIds.length > 0
-                  ? m.studentIds.map(studentName).join(", ")
-                  : "Для всех"}
-                {" · "}
-                {formatDate(m.createdAt)}
+                  {editing ? "Готово" : "Изменить"}
+                </button>
               </div>
-            </div>
-          ))}
+            );
+          })}
           {materials.length === 0 && (
             <p className="col-span-full py-12 text-center text-slate-400">Нет материалов</p>
           )}
@@ -197,14 +337,16 @@ export default function MaterialsPage() {
                     {h.dueAt ? ` · срок ${formatDate(h.dueAt)}` : ""}
                   </div>
                   {h.description && (
-                    <p className="mt-2 text-sm text-slate-600">{h.description}</p>
+                    <p className="mt-2 text-sm text-slate-600">
+                      <LinkifiedText text={h.description} />
+                    </p>
                   )}
                   {h.assignmentFileUrl && (
                     <a
                       href={h.assignmentFileUrl}
-                      download={h.assignmentFileName || true}
+                      download={h.assignmentFileName || undefined}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="mt-2 inline-block text-sm text-blue-600 hover:underline"
                     >
                       📎 Задание: {h.assignmentFileName || "файл"}
@@ -218,9 +360,9 @@ export default function MaterialsPage() {
                   {h.submissionFileUrl && (
                     <a
                       href={h.submissionFileUrl}
-                      download={h.submissionFileName || true}
+                      download={h.submissionFileName || undefined}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="mt-2 inline-flex rounded-lg bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
                     >
                       ↓ Скачать работу: {h.submissionFileName || "файл"}
@@ -229,9 +371,7 @@ export default function MaterialsPage() {
                   {h.feedback && (
                     <p className="mt-2 text-sm text-blue-700">Фидбек: {h.feedback}</p>
                   )}
-                  {h.grade && (
-                    <p className="text-sm text-slate-600">Оценка: {h.grade}</p>
-                  )}
+                  {h.grade && <p className="text-sm text-slate-600">Оценка: {h.grade}</p>}
                 </div>
                 {(h.status === "submitted" || h.status === "assigned") && (
                   <button
@@ -271,7 +411,7 @@ export default function MaterialsPage() {
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
             />
             <textarea
-              placeholder="Описание"
+              placeholder="Описание (ссылки https://… станут кликабельными)"
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -334,9 +474,6 @@ export default function MaterialsPage() {
                 onChange={(e) => setFile(e.target.files?.[0] || null)}
                 className="mt-1 w-full text-sm"
               />
-              {file && (
-                <p className="mt-1 text-xs text-slate-500">{file.name}</p>
-              )}
             </div>
             <div className="flex gap-2 pt-2">
               <button
@@ -370,7 +507,9 @@ export default function MaterialsPage() {
                   {h.submissionFileUrl && (
                     <a
                       href={h.submissionFileUrl}
-                      download={h.submissionFileName || true}
+                      download={h.submissionFileName || undefined}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="inline-flex rounded-lg bg-emerald-50 px-3 py-2 font-medium text-emerald-800"
                     >
                       ↓ Скачать работу ученика

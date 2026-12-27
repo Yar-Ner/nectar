@@ -79,6 +79,9 @@ export function loadThemePrefs(): ThemePrefs {
 export function saveThemePrefs(prefs: ThemePrefs) {
   localStorage.setItem(KEY, JSON.stringify(prefs));
   applyThemePrefs(prefs);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("ush-theme-changed"));
+  }
 }
 
 export function applyThemePrefs(prefs: ThemePrefs) {

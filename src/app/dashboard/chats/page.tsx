@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import ChatThread from "@/components/ChatThread";
-import { getSession } from "@/lib/auth";
+import { getSession, type SessionUser } from "@/lib/auth";
 import type { Conversation, Message, Student } from "@/lib/types";
 
 export default function ChatsPage() {
@@ -11,29 +11,38 @@ export default function ChatsPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
-  const session = typeof window !== "undefined" ? getSession() : null;
+  const [session, setSession] = useState<SessionUser | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setSession(getSession());
+  }, []);
+
   const selfId = session?.id || "tutor-1";
 
-  function load() {
-    return fetch("/api/messages")
-      .then((r) => r.json())
-      .then((data) => {
-        setConversations(
-          [...(data.conversations || [])].sort((a: Conversation, b: Conversation) =>
-            b.lastMessageAt.localeCompare(a.lastMessageAt)
-          )
-        );
-        setMessages(data.messages || []);
-        setStudents(data.students || []);
-        return data;
-      });
-  }
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/messages");
+      if (!res.ok) throw new Error("Не удалось загрузить чаты");
+      const data = await res.json();
+      setConversations(
+        [...(data.conversations || [])].sort((a: Conversation, b: Conversation) =>
+          b.lastMessageAt.localeCompare(a.lastMessageAt)
+        )
+      );
+      setMessages(data.messages || []);
+      setStudents(data.students || []);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Ошибка загрузки");
+    }
+  }, []);
 
   useEffect(() => {
     load();
-    const t = setInterval(load, 8000);
+    const t = setInterval(load, 5000);
     return () => clearInterval(t);
-  }, []);
+  }, [load]);
 
   function studentName(id: string) {
     return students.find((s) => s.id === id)?.fullName || "—";
@@ -61,7 +70,7 @@ export default function ChatsPage() {
   }) {
     if (!activeId) return;
     const conv = conversations.find((c) => c.id === activeId);
-    await fetch("/api/messages", {
+    const res = await fetch("/api/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -74,6 +83,10 @@ export default function ChatsPage() {
         senderRole: "tutor",
       }),
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || "Не удалось отправить");
+    }
     await load();
   }
 
@@ -95,6 +108,10 @@ export default function ChatsPage() {
       }),
     });
     const msg = await res.json();
+    if (!res.ok) {
+      alert(msg.error || "Ошибка");
+      return;
+    }
     await load();
     setActiveId(msg.conversationId);
     setShowNew(false);
@@ -113,9 +130,12 @@ export default function ChatsPage() {
           + Новый чат
         </button>
       </div>
+      {error && (
+        <p className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+      )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <aside className="w-full max-w-xs shrink-0 border-r border-slate-100 overflow-y-auto sm:w-72">
+        <aside className="w-full max-w-xs shrink-0 overflow-y-auto border-r border-slate-100 sm:w-72">
           {conversations.length === 0 && (
             <p className="p-4 text-sm text-slate-400">Пока нет переписок</p>
           )}

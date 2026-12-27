@@ -17,13 +17,41 @@ html[data-reduced-motion="1"] {
   scroll-behavior: auto;
 }
 
-html[data-reduced-motion="1"] * {
+html[data-reduced-motion="1"] *,
+html[data-reduced-motion="1"] *::before,
+html[data-reduced-motion="1"] *::after {
   transition: none !important;
   animation: none !important;
 }
 
-html[data-density="compact"] .dash-pad {
+/* Compact density — tighter spacing across main shells */
+html[data-density="compact"] body {
+  font-size: 14px;
+}
+html[data-density="compact"] .p-4 {
+  padding: 0.65rem !important;
+}
+html[data-density="compact"] .p-5 {
   padding: 0.75rem !important;
+}
+html[data-density="compact"] .p-6 {
+  padding: 0.85rem !important;
+}
+html[data-density="compact"] .p-8 {
+  padding: 1rem !important;
+}
+html[data-density="compact"] .py-8 {
+  padding-top: 1rem !important;
+  padding-bottom: 1rem !important;
+}
+html[data-density="compact"] .space-y-6 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 0.85rem !important;
+}
+html[data-density="compact"] .space-y-3 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 0.4rem !important;
+}
+html[data-density="compact"] .rounded-xl {
+  border-radius: 0.65rem !important;
 }
 
 body {
@@ -31,7 +59,46 @@ body {
   color: var(--foreground);
 }
 
-/* Utility hooks for primary color without rewriting every Tailwind class */
+/*
+  Bridge hardcoded Tailwind blue-* utilities to the active theme.
+  Most screens used bg-blue-600 / text-blue-600 etc. without CSS variables.
+*/
+.bg-blue-600,
+.bg-blue-700,
+.hover\:bg-blue-700:hover,
+.hover\:bg-blue-600:hover {
+  background-color: var(--color-primary) !important;
+}
+.hover\:bg-blue-700:hover,
+.hover\:bg-blue-600:hover {
+  background-color: var(--color-primary-hover) !important;
+}
+.bg-blue-50,
+.bg-blue-100 {
+  background-color: var(--color-primary-soft) !important;
+}
+.text-blue-600,
+.text-blue-700,
+.text-blue-800 {
+  color: var(--color-primary) !important;
+}
+.border-blue-200,
+.border-blue-300,
+.border-blue-600 {
+  border-color: var(--color-primary-ring) !important;
+}
+.ring-blue-600\/20 {
+  --tw-ring-color: color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+.focus\:border-blue-600:focus,
+.focus\:border-blue-500:focus {
+  border-color: var(--color-primary) !important;
+}
+.focus\:ring-blue-600\/20:focus,
+.focus\:ring-2:focus {
+  --tw-ring-color: var(--color-primary-ring);
+}
+
 .btn-primary {
   background: var(--color-primary);
   color: #fff;
@@ -45,9 +112,13 @@ body {
 .bg-primary-soft {
   background: var(--color-primary-soft);
 }
-.ring-primary {
-  --tw-ring-color: var(--color-primary-ring);
+
+/* Clickable auto-links inside material/homework text */
+.rich-text a {
+  color: var(--color-primary);
+  text-decoration: underline;
+  word-break: break-word;
 }
-.border-primary {
-  border-color: var(--color-primary);
+.rich-text a:hover {
+  opacity: 0.85;
 }

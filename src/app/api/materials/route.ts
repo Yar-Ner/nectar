@@ -73,7 +73,8 @@ export async function PATCH(req: NextRequest) {
   if (body.type === "material") {
     const idx = db.materials.findIndex((m) => m.id === body.id);
     if (idx === -1) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    db.materials[idx] = { ...db.materials[idx], ...body };
+    const { type: _t, id: _id, action: _a, ...patch } = body;
+    db.materials[idx] = { ...db.materials[idx], ...patch };
     await writeDB(db);
     return NextResponse.json(db.materials[idx]);
   }

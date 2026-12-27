@@ -5,6 +5,7 @@ import Link from "next/link";
 import { getSession, clearSession, type SessionUser } from "@/lib/auth";
 import { formatTime, formatDate, statusLabels, statusColors } from "@/lib/utils";
 import { uploadFile } from "@/lib/upload";
+import { LinkifiedText } from "@/lib/linkify";
 import type { Lesson, Homework, Material, Package, Student } from "@/lib/types";
 
 type BlockId =
@@ -577,7 +578,9 @@ export default function StudentPortal() {
                         </span>
                       </div>
                       {h.description && (
-                        <p className="mt-1 text-sm text-slate-500">{h.description}</p>
+                        <p className="mt-1 text-sm text-slate-500">
+                          <LinkifiedText text={h.description} />
+                        </p>
                       )}
                       {h.dueAt && (
                         <div className="mt-1 text-xs text-slate-400">
@@ -641,7 +644,9 @@ export default function StudentPortal() {
                     >
                       <div className="font-medium">{m.title}</div>
                       {m.description && (
-                        <p className="mt-1 text-sm text-slate-500">{m.description}</p>
+                        <p className="mt-1 text-sm text-slate-500">
+                          <LinkifiedText text={m.description} />
+                        </p>
                       )}
                       {m.fileUrl && (
                         <a
