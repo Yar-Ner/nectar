@@ -41,3 +41,13 @@ npm run dev
 ## Данные
 
 Хранятся в `data/db.json` (создаётся при первом запросе к API).
+
+## P0: Инвайты и booking
+
+- Админ → **Инвайты**: создать ссылку `/join?token=…` (teacher/student/parent, TTL, maxUses).
+- **Booking**: `POST /api/booking` — offer; `PATCH` hold | confirm | decline.
+  - Hold TTL из `school.holdTtlMin` (15 мин).
+  - Confirm → Lesson + conflict re-check (tutor/student/room/busy/holds).
+- **Reminders**: `POST /api/reminders` (cron) — in-app за ~2ч и ~15м.
+- Политики школы: `bufferMin`, `cancellationPolicyHours`, `slotConfirmRole`.
+

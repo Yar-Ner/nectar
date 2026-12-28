@@ -21,7 +21,31 @@ const defaultDB: any = {
       name: "Демо Онлайн-школа",
       slug: "demo",
       timezone: "Europe/Moscow",
+      bufferMin: 10,
+      cancellationPolicyHours: 12,
+      slotConfirmRole: "student",
+      holdTtlMin: 15,
+      subjects: ["Математика", "Физика", "Английский", "Русский", "Подготовка к ЕГЭ/ОГЭ"],
       createdAt: now(),
+      landing: {
+        enabled: true,
+        headline: "Учитесь с комфортом — онлайн и офлайн",
+        subheadline: "Индивидуальные занятия с проверенными преподавателями. Математика, языки, подготовка к экзаменам.",
+        about: "Мы помогаем школьникам и взрослым достигать целей: от подтягивания оценок до поступления. Гибкое расписание, отчёты родителям, занятия прямо на платформе.",
+        subjects: ["Математика", "Физика", "Английский", "Русский", "Подготовка к ЕГЭ/ОГЭ"],
+        benefits: [
+          "Личный кабинет ученика и родителя",
+          "Занятия с видео, доской и чатом",
+          "Домашние задания и материалы",
+          "Прозрачное расписание и абонементы",
+        ],
+        ctaText: "Записаться на пробное",
+        phone: "+7 (900) 000-00-00",
+        email: "hello@demo-school.ru",
+        telegram: "",
+        primaryColor: "#2563eb",
+        coverEmoji: "📚",
+      },
     },
   ],
   users: [
@@ -235,6 +259,8 @@ const defaultDB: any = {
   auditLogs: [],
   notifications: [],
   classrooms: [],
+  invites: [],
+  slotOffers: [],
 };
 
 function migrate(db: any): DB {
@@ -298,6 +324,8 @@ function migrate(db: any): DB {
     "auditLogs",
     "notifications",
     "classrooms",
+    "invites",
+    "slotOffers",
   ];
   for (const k of emptyKeys) {
     if (!Array.isArray(db[k])) db[k] = defaultDB[k] || [];

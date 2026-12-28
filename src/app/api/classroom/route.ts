@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readDB, writeDB, uid } from "@/lib/db";
 import { getActorFromRequest, canAccessStudent } from "@/lib/access";
-import type { ClassroomSession } from "@/lib/types";
+import type { BoardStroke, ClassroomSession } from "@/lib/types";
 import { logActivity } from "@/lib/activity";
 
-function ensureSession(db: Awaited<ReturnType<typeof readDB>>, lessonId: string, schoolId: string): ClassroomSession {
+function ensureSession(
+  db: Awaited<ReturnType<typeof readDB>>,
+  lessonId: string,
+  schoolId: string
+): ClassroomSession {
   db.classrooms = db.classrooms || [];
   let s = db.classrooms.find((c) => c.lessonId === lessonId);
   if (!s) {
@@ -40,13 +44,11 @@ export async function GET(req: NextRequest) {
   if (!allowed) return NextResponse.json({ error: "Нет доступа к уроку" }, { status: 403 });
 
   const session = ensureSession(db, lessonId, actor.schoolId);
-  // prune stale presence (>45s)
-  const cutoff = Date.now() - 45_000;
+  const cutoff = Date.now() - 60_000;
   session.presence = session.presence.filter(
     (p) => new Date(p.lastSeenAt).getTime() > cutoff
   );
-  // prune old signals (>2 min)
-  const sigCut = Date.now() - 120_000;
+  const sigCut = Date.now() - 180_000;
   session.signals = session.signals.filter((s) => new Date(s.createdAt).getTime() > sigCut);
   await writeDB(db);
 
@@ -56,7 +58,6 @@ export async function GET(req: NextRequest) {
     studentName: student?.fullName,
     session: {
       ...session,
-      // only signals for me or from me
       signals: session.signals.filter(
         (s) => s.toUserId === actor.id || s.fromUserId === actor.id
       ),
@@ -86,6 +87,7 @@ export async function POST(req: NextRequest) {
 
   const session = ensureSession(db, lessonId, actor.schoolId);
   const now = new Date().toISOString();
+  let strokeId: string | undefined;
 
   if (action === "presence") {
     const existing = session.presence.find((p) => p.userId === actor.id);
@@ -110,24 +112,28 @@ export async function POST(req: NextRequest) {
     }
   } else if (action === "leave") {
     session.presence = session.presence.filter((p) => p.userId !== actor.id);
-    await logActivity({
-      actor,
-      action: "classroom.leave",
-      entityType: "lesson",
-      entityId: lessonId,
-    });
   } else if (action === "stroke") {
-    const stroke = {
-      id: uid("str"),
+    strokeId = body.clientId && String(body.clientId).startsWith("local-")
+      ? uid("str")
+      : body.clientId || uid("str");
+    // dedupe by clientId if already stored under same client id mapped
+    const stroke: BoardStroke & { tool?: string } = {
+      id: strokeId,
       userId: actor.id,
       userName: actor.name,
       color: body.color || "#2563eb",
       width: body.width || 3,
-      points: body.points || [],
+      points: Array.isArray(body.points) ? body.points.slice(0, 2000) : [],
       createdAt: now,
     };
+    if (body.tool) (stroke as any).tool = body.tool;
     session.strokes.push(stroke);
-    if (session.strokes.length > 400) session.strokes = session.strokes.slice(-400);
+    if (session.strokes.length > 800) session.strokes = session.strokes.slice(-800);
+  } else if (action === "undo_stroke") {
+    const sid = body.strokeId as string;
+    session.strokes = session.strokes.filter(
+      (s) => !(s.id === sid && s.userId === actor.id)
+    );
   } else if (action === "clear_board") {
     if (actor.role === "teacher" || actor.role === "admin" || lesson.tutorId === actor.id) {
       session.strokes = [];
@@ -151,7 +157,6 @@ export async function POST(req: NextRequest) {
     });
     if (session.chat.length > 200) session.chat = session.chat.slice(-200);
   } else if (action === "signal") {
-    // WebRTC signaling
     session.signals.push({
       id: uid("sig"),
       fromUserId: actor.id,
@@ -160,7 +165,7 @@ export async function POST(req: NextRequest) {
       payload: body.payload,
       createdAt: now,
     });
-    if (session.signals.length > 100) session.signals = session.signals.slice(-100);
+    if (session.signals.length > 200) session.signals = session.signals.slice(-200);
   } else if (action === "ack_signals") {
     const ids: string[] = body.ids || [];
     session.signals = session.signals.filter((s) => !ids.includes(s.id));
@@ -170,5 +175,5 @@ export async function POST(req: NextRequest) {
 
   session.updatedAt = now;
   await writeDB(db);
-  return NextResponse.json({ ok: true, updatedAt: now });
+  return NextResponse.json({ ok: true, updatedAt: now, strokeId });
 }

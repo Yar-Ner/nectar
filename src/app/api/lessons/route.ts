@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readDB, writeDB, uid } from "@/lib/db";
 import { getActorFromRequest, canAccessStudent, visibleStudents } from "@/lib/access";
 import { logActivity, notifyUser } from "@/lib/activity";
+import { findConflicts, lessonEndIso } from "@/lib/booking";
 import type { Lesson } from "@/lib/types";
 
 function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string, bufferMin = 0) {
@@ -65,20 +66,19 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const conflicts: string[] = [];
-  for (const l of db.lessons) {
-    if (l.status === "cancelled") continue;
-    if ((l.schoolId || "school-1") !== actor.schoolId) continue;
-    const lEnd = l.endAt || lessonEnd(l.startsAt, l.durationMin || 60);
-    if (!overlaps(startsAt, endAt, l.startsAt, lEnd, bufferMin)) continue;
-    if ((l.tutorId || "") === tutorId) conflicts.push(`Преподаватель уже занят: «${l.subject}»`);
-    if (l.studentId === studentId) conflicts.push(`Ученик уже занят: «${l.subject}»`);
-  }
-  for (const b of db.unavailability || []) {
-    if (!overlaps(startsAt, endAt, b.startUtc, b.endUtc, bufferMin)) continue;
-    if (b.ownerId === tutorId) conflicts.push(`Личная занятость преподавателя: ${b.reason || ""}`);
-    if (b.ownerId === studentId) conflicts.push(`Личная занятость ученика: ${b.reason || ""}`);
-  }
+  const school = db.schools.find((s) => s.id === actor.schoolId);
+  const bufferMin = school?.bufferMin ?? 5;
+  const conflictObjs = findConflicts(db, {
+    schoolId: actor.schoolId,
+    startsAt,
+    endsAt,
+    tutorId,
+    studentId,
+    roomId: body.roomId,
+    bufferMin,
+  });
+  const conflicts = conflictObjs.map((c) => c.message);
+
   if (conflicts.length) {
     return NextResponse.json({ error: conflicts[0], conflicts }, { status: 409 });
   }

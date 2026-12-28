@@ -12,12 +12,38 @@ export type LessonFormat = "online" | "offline" | "hybrid";
 export type HomeworkStatus = "assigned" | "submitted" | "reviewed";
 
 /** Online-school tenant (workspace of one admin) */
+export interface SchoolLanding {
+  enabled: boolean;
+  headline: string;
+  subheadline: string;
+  about: string;
+  subjects: string[];
+  benefits: string[];
+  ctaText: string;
+  phone?: string;
+  email?: string;
+  telegram?: string;
+  primaryColor?: string;
+  coverEmoji?: string;
+}
+
 export interface School {
   id: string;
   name: string;
   slug: string;
   timezone: string;
   createdAt: string;
+  landing?: SchoolLanding;
+  /** subjects catalog */
+  subjects?: string[];
+  /** minutes buffer between lessons */
+  bufferMin?: number;
+  /** free cancel if more than N hours before start */
+  cancellationPolicyHours?: number;
+  /** who confirms offers: admin | student | teacher */
+  slotConfirmRole?: "admin" | "student" | "teacher";
+  /** hold TTL minutes */
+  holdTtlMin?: number;
 }
 
 export interface User {
@@ -280,6 +306,7 @@ export interface BoardStroke {
   width: number;
   points: Array<{ x: number; y: number }>;
   createdAt: string;
+  tool?: "pen" | "highlighter" | "eraser" | "line" | "rect" | "ellipse";
 }
 
 export interface ClassroomChatMsg {
@@ -317,6 +344,47 @@ export interface ClassroomSession {
   updatedAt: string;
 }
 
+
+/** Invite link for onboarding tutor/student/parent into a school */
+export interface Invite {
+  id: string;
+  schoolId: string;
+  token: string;
+  role: "teacher" | "student" | "parent";
+  email?: string;
+  /** for parent invite — prebind children */
+  childStudentIds?: string[];
+  createdBy: string;
+  expiresAt: string;
+  maxUses: number;
+  usedCount: number;
+  consumedAt?: string;
+  createdAt: string;
+}
+
+export type SlotOfferStatus = "pending" | "held" | "confirmed" | "expired" | "declined" | "cancelled";
+
+/** Proposed time options for a student (from application or admin) */
+export interface SlotOffer {
+  id: string;
+  schoolId: string;
+  studentId?: string;
+  applicationId?: string;
+  tutorId: string;
+  subject: string;
+  format: LessonFormat;
+  startsAt: string;
+  endsAt: string;
+  durationMin: number;
+  roomId?: string;
+  status: SlotOfferStatus;
+  holdUntil?: string;
+  holdByUserId?: string;
+  lessonId?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface DB {
   schools: School[];
   users: User[];
@@ -339,4 +407,6 @@ export interface DB {
   auditLogs: AuditLog[];
   notifications: Notification[];
   classrooms: ClassroomSession[];
+  invites: Invite[];
+  slotOffers: SlotOffer[];
 }

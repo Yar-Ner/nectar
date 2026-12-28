@@ -17,7 +17,8 @@ type BlockId =
   | "busy"
   | "homework"
   | "materials"
-  | "history";
+  | "history"
+  | "offers";
 
 const ALL_BLOCKS: { id: BlockId; label: string; description: string }[] = [
   { id: "package", label: "Абонемент", description: "Остаток занятий" },
@@ -28,6 +29,7 @@ const ALL_BLOCKS: { id: BlockId; label: string; description: string }[] = [
   { id: "homework", label: "Домашние задания", description: "Активные и сданные ДЗ" },
   { id: "materials", label: "Материалы", description: "Файлы и конспекты" },
   { id: "history", label: "Прошедшие занятия", description: "История и статусы" },
+  { id: "offers", label: "Предложенные слоты", description: "Hold / подтверждение записи" },
 ];
 
 const DEFAULT_BLOCKS: BlockId[] = [
@@ -36,6 +38,7 @@ const DEFAULT_BLOCKS: BlockId[] = [
   "schedule",
   "upcoming",
   "busy",
+  "offers",
   "homework",
   "materials",
 ];
@@ -72,6 +75,7 @@ export default function StudentPortal() {
   const [homeworks, setHomeworks] = useState<Homework[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [packages, setPackages] = useState<Package[]>([]);
+  const [slotOffers, setSlotOffers] = useState<any[]>([]);
   const [busyList, setBusyList] = useState<
     Array<{ id: string; ownerId: string; startUtc: string; endUtc: string; reason?: string }>
   >([]);
@@ -126,7 +130,11 @@ export default function StudentPortal() {
       setPackages(
         (pay.packages || []).filter((p: Package) => p.studentId === st.id)
       );
-      fetch(`/api/busy?ownerId=${encodeURIComponent(st.id)}`)
+      apiFetch("/api/booking")
+        .then((r) => r.json())
+        .then((o) => setSlotOffers(Array.isArray(o) ? o : []))
+        .catch(() => {});
+      apiFetch(`/api/busy?ownerId=${encodeURIComponent(st.id)}`)
         .then((r) => r.json())
         .then((b) => setBusyList(Array.isArray(b) ? b : []))
         .catch(() => {});
@@ -271,6 +279,24 @@ export default function StudentPortal() {
   }
 
 
+  async function actOffer(id: string, action: string) {
+    const res = await apiFetch("/api/booking", {
+      method: "PATCH",
+      body: JSON.stringify({ id, action }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || "Ошибка");
+      return;
+    }
+    const o = await apiFetch("/api/booking").then((r) => r.json());
+    setSlotOffers(Array.isArray(o) ? o : []);
+    if (action === "confirm") {
+      const les = await apiFetch("/api/lessons").then((r) => r.json());
+      setLessons(les || []);
+    }
+  }
+
   async function addBusy(e: React.FormEvent) {
     e.preventDefault();
     if (!studentId) return;
@@ -291,7 +317,7 @@ export default function StudentPortal() {
       alert(d.error || "Ошибка");
       return;
     }
-    const list = await fetch(`/api/busy?ownerId=${encodeURIComponent(studentId)}`).then((r) =>
+    const list = await apiFetch(`/api/busy?ownerId=${encodeURIComponent(studentId)}`).then((r) =>
       r.json()
     );
     setBusyList(Array.isArray(list) ? list : []);
@@ -301,9 +327,9 @@ export default function StudentPortal() {
 
   async function removeBusy(id: string) {
     if (!confirm("Удалить занятость?")) return;
-    await fetch(`/api/busy?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    await apiFetch(`/api/busy?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     if (studentId) {
-      const list = await fetch(`/api/busy?ownerId=${encodeURIComponent(studentId)}`).then((r) =>
+      const list = await apiFetch(`/api/busy?ownerId=${encodeURIComponent(studentId)}`).then((r) =>
         r.json()
       );
       setBusyList(Array.isArray(list) ? list : []);
@@ -652,6 +678,73 @@ export default function StudentPortal() {
             );
           }
 
+
+          if (id === "offers") {
+            const active = slotOffers.filter((o) =>
+              ["pending", "held"].includes(o.status)
+            );
+            return (
+              <section key={id}>
+                <h2 className="mb-3 text-lg font-bold text-slate-900">Предложенные слоты</h2>
+                <div className="space-y-2">
+                  {active.length === 0 && (
+                    <p className="text-sm text-slate-400">Нет активных предложений</p>
+                  )}
+                  {active.map((o) => (
+                    <div
+                      key={o.id}
+                      className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium">{o.subject}</div>
+                        <div className="text-xs text-slate-500">
+                          {new Date(o.startsAt).toLocaleString("ru-RU")} · {o.durationMin} мин ·{" "}
+                          {o.status}
+                          {o.holdUntil && o.status === "held"
+                            ? ` · hold до ${new Date(o.holdUntil).toLocaleTimeString("ru-RU")}`
+                            : ""}
+                        </div>
+                      </div>
+                      {o.status === "pending" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => actOffer(o.id, "hold")}
+                            className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800"
+                          >
+                            Удержать
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => actOffer(o.id, "confirm")}
+                            className="rounded-lg bg-emerald-600 px-2 py-1 text-xs font-medium text-white"
+                          >
+                            Подтвердить
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => actOffer(o.id, "decline")}
+                            className="rounded-lg bg-slate-100 px-2 py-1 text-xs"
+                          >
+                            Отклонить
+                          </button>
+                        </>
+                      )}
+                      {o.status === "held" && (
+                        <button
+                          type="button"
+                          onClick={() => actOffer(o.id, "confirm")}
+                          className="rounded-lg bg-emerald-600 px-2 py-1 text-xs font-medium text-white"
+                        >
+                          Подтвердить запись
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          }
 
           if (id === "busy") {
             return (

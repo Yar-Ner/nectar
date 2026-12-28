@@ -290,7 +290,10 @@ export default function Home() {
             </p>
           </div>
         </div>
-      </footer>
+      <div className="mt-4 text-center text-xs text-slate-400">
+              Пример лендинга центра: <a className="text-blue-600 hover:underline" href="/s/demo">/s/demo</a>
+            </div>
+          </footer>
     </div>
   );
 }

@@ -51,8 +51,35 @@ type Overview = {
 };
 
 export default function AdminPage() {
-  const [tab, setTab] = useState<"overview" | "students" | "tutors" | "rooms" | "logs">("overview");
+  const [tab, setTab] = useState<"overview" | "students" | "tutors" | "rooms" | "logs" | "landing" | "invites">("overview");
   const [logs, setLogs] = useState<any[]>([]);
+  const [schoolMeta, setSchoolMeta] = useState<{ id: string; name: string; slug: string } | null>(null);
+  const [landingForm, setLandingForm] = useState({
+    enabled: true,
+    slug: "demo",
+    name: "",
+    headline: "",
+    subheadline: "",
+    about: "",
+    subjects: "",
+    benefits: "",
+    ctaText: "Оставить заявку",
+    phone: "",
+    email: "",
+    telegram: "",
+    primaryColor: "#2563eb",
+    coverEmoji: "📚",
+  });
+  const [landingMsg, setLandingMsg] = useState("");
+  const [inviteList, setInviteList] = useState<any[]>([]);
+  const [inviteForm, setInviteForm] = useState({
+    role: "teacher",
+    email: "",
+    expiresDays: "7",
+    maxUses: "1",
+  });
+  const [inviteMsg, setInviteMsg] = useState("");
+  const [lastJoinPath, setLastJoinPath] = useState("");
   const [studentApps, setStudentApps] = useState<StudentApp[]>([]);
   const [tutorApps, setTutorApps] = useState<TutorApp[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -96,6 +123,10 @@ export default function AdminPage() {
       packagesLow: pkgs.filter((p: { lessonsLeft: number }) => p.lessonsLeft <= 2).length,
     });
     setLastSync(new Date().toLocaleTimeString("ru-RU"));
+    apiFetch("/api/invites")
+      .then((r) => r.json())
+      .then((d) => setInviteList(Array.isArray(d) ? d : []))
+      .catch(() => {});
     apiFetch("/api/activity")
       .then((r) => r.json())
       .then((d) => setLogs(Array.isArray(d) ? d : []))
@@ -183,6 +214,8 @@ export default function AdminPage() {
     { id: "tutors" as const, label: "Заявки преподавателей" },
     { id: "rooms" as const, label: "Кабинеты" },
     { id: "logs" as const, label: "Журнал" },
+    { id: "landing" as const, label: "Лендинг" },
+    { id: "invites" as const, label: "Инвайты" },
   ];
 
   return (
@@ -376,6 +409,237 @@ export default function AdminPage() {
             </div>
           ))}
         </div>
+      )}
+
+      {tab === "invites" && (
+        <div className="space-y-4">
+          <form onSubmit={createInvite} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="text-lg font-bold text-slate-900">Пригласительные ссылки</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Репетитор / ученик / родитель регистрируются по ссылке и попадают в вашу школу.
+            </p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-4">
+              <select
+                value={inviteForm.role}
+                onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value })}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
+                <option value="teacher">Преподаватель</option>
+                <option value="student">Ученик</option>
+                <option value="parent">Родитель</option>
+              </select>
+              <input
+                placeholder="Email (необяз.)"
+                value={inviteForm.email}
+                onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={inviteForm.expiresDays}
+                onChange={(e) => setInviteForm({ ...inviteForm, expiresDays: e.target.value })}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                title="Срок дней"
+              />
+              <button type="submit" className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
+                Создать ссылку
+              </button>
+            </div>
+            {inviteMsg && <p className="mt-2 text-sm text-emerald-700">{inviteMsg}</p>}
+            {lastJoinPath && (
+              <div className="mt-2 break-all rounded-lg bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700">
+                {typeof window !== "undefined" ? window.location.origin : ""}
+                {lastJoinPath}
+              </div>
+            )}
+          </form>
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b bg-slate-50 text-xs text-slate-500">
+                <tr>
+                  <th className="px-3 py-2">Роль</th>
+                  <th className="px-3 py-2">Использования</th>
+                  <th className="px-3 py-2">До</th>
+                  <th className="px-3 py-2">Ссылка</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inviteList.map((i) => (
+                  <tr key={i.id} className="border-b border-slate-50">
+                    <td className="px-3 py-2">{i.role}</td>
+                    <td className="px-3 py-2">
+                      {i.usedCount}/{i.maxUses}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-slate-500">
+                      {new Date(i.expiresAt).toLocaleDateString("ru-RU")}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-xs">
+                      /join?token={i.token.slice(0, 12)}…
+                    </td>
+                  </tr>
+                ))}
+                {inviteList.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="px-3 py-6 text-center text-slate-400">
+                      Пока нет ссылок
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === "landing" && (
+        <form onSubmit={saveLanding} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Лендинг центра</h2>
+              <p className="text-sm text-slate-500">
+                Публичная страница для учеников на этом же домене. Позже можно вынести на отдельный сайт.
+              </p>
+            </div>
+            {schoolMeta && (
+              <a
+                href={`/s/${schoolMeta.slug}`}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-100"
+              >
+                Открыть /s/{schoolMeta.slug} ↗
+              </a>
+            )}
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={landingForm.enabled}
+              onChange={(e) => setLandingForm({ ...landingForm, enabled: e.target.checked })}
+            />
+            Лендинг включён
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs text-slate-500">Название центра</label>
+              <input
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                value={landingForm.name}
+                onChange={(e) => setLandingForm({ ...landingForm, name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-500">Адрес (slug) → /s/…</label>
+              <input
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono"
+                value={landingForm.slug}
+                onChange={(e) => setLandingForm({ ...landingForm, slug: e.target.value })}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-xs text-slate-500">Заголовок</label>
+            <input
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              value={landingForm.headline}
+              onChange={(e) => setLandingForm({ ...landingForm, headline: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-slate-500">Подзаголовок</label>
+            <input
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              value={landingForm.subheadline}
+              onChange={(e) => setLandingForm({ ...landingForm, subheadline: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-slate-500">О центре</label>
+            <textarea
+              rows={4}
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              value={landingForm.about}
+              onChange={(e) => setLandingForm({ ...landingForm, about: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-slate-500">Предметы (через запятую)</label>
+            <input
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              value={landingForm.subjects}
+              onChange={(e) => setLandingForm({ ...landingForm, subjects: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-slate-500">Преимущества (каждое с новой строки)</label>
+            <textarea
+              rows={4}
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              value={landingForm.benefits}
+              onChange={(e) => setLandingForm({ ...landingForm, benefits: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs text-slate-500">Текст кнопки</label>
+              <input
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                value={landingForm.ctaText}
+                onChange={(e) => setLandingForm({ ...landingForm, ctaText: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-500">Цвет акцента</label>
+              <input
+                type="color"
+                className="mt-1 h-10 w-full rounded-lg border border-slate-200"
+                value={landingForm.primaryColor}
+                onChange={(e) => setLandingForm({ ...landingForm, primaryColor: e.target.value })}
+              />
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <input
+              placeholder="Телефон"
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              value={landingForm.phone}
+              onChange={(e) => setLandingForm({ ...landingForm, phone: e.target.value })}
+            />
+            <input
+              placeholder="Email"
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              value={landingForm.email}
+              onChange={(e) => setLandingForm({ ...landingForm, email: e.target.value })}
+            />
+            <input
+              placeholder="Telegram"
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              value={landingForm.telegram}
+              onChange={(e) => setLandingForm({ ...landingForm, telegram: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-slate-500">Эмодзи / логотип-символ</label>
+            <input
+              className="mt-1 w-24 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              value={landingForm.coverEmoji}
+              onChange={(e) => setLandingForm({ ...landingForm, coverEmoji: e.target.value })}
+            />
+          </div>
+          {landingMsg && (
+            <p className={`text-sm ${landingMsg.includes("Сохранено") ? "text-emerald-600" : "text-red-600"}`}>
+              {landingMsg}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            Сохранить лендинг
+          </button>
+        </form>
       )}
 
       {tab === "logs" && (
