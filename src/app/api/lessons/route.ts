@@ -50,7 +50,6 @@ export async function POST(req: NextRequest) {
   const endAt = lessonEnd(startsAt, durationMin);
   const tutorId = actor.role === "teacher" ? actor.id : body.tutorId || actor.id;
   const studentId = body.studentId;
-  const bufferMin = 5;
 
   if (!studentId || !startsAt) {
     return NextResponse.json({ error: "studentId and startsAt required" }, { status: 400 });
@@ -71,7 +70,7 @@ export async function POST(req: NextRequest) {
   const conflictObjs = findConflicts(db, {
     schoolId: actor.schoolId,
     startsAt,
-    endsAt,
+    endsAt: endAt,
     tutorId,
     studentId,
     roomId: body.roomId,
