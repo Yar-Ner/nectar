@@ -200,7 +200,9 @@ export async function PATCH(req: NextRequest) {
       if (!st || offer.studentId !== st.id) {
         return NextResponse.json({ error: "Не ваш слот" }, { status: 403 });
       }
-    } else if (actor.role === "teacher" && offer.tutorId !== actor.id && actor.role !== "admin") {
+    } else if (actor.role === "teacher" && offer.tutorId !== actor.id) {
+      return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
+    } else if (actor.role === "parent") {
       return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
     }
     offer.status = action === "decline" ? "declined" : "cancelled";
@@ -213,9 +215,8 @@ export async function PATCH(req: NextRequest) {
     const allowed =
       actor.role === "admin" ||
       (confirmRole === "student" && actor.role === "student") ||
-      (confirmRole === "teacher" && actor.role === "teacher" && offer.tutorId === actor.id) ||
-      (confirmRole === "admin" && actor.role === "admin");
-    if (!allowed && actor.role !== "admin") {
+      (confirmRole === "teacher" && actor.role === "teacher" && offer.tutorId === actor.id);
+    if (!allowed) {
       return NextResponse.json(
         { error: `Подтверждает роль: ${confirmRole}` },
         { status: 403 }

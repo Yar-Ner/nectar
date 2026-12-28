@@ -208,6 +208,64 @@ export default function AdminPage() {
     load();
   }
 
+
+  async function createInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setInviteMsg("");
+    const res = await apiFetch("/api/invites", {
+      method: "POST",
+      body: JSON.stringify({
+        role: inviteForm.role,
+        email: inviteForm.email || undefined,
+        expiresDays: Number(inviteForm.expiresDays) || 7,
+        maxUses: Number(inviteForm.maxUses) || 1,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setInviteMsg(data.error || "Ошибка");
+      return;
+    }
+    setLastJoinPath(data.joinPath || `/join?token=${data.token}`);
+    setInviteMsg("Ссылка создана");
+    const list = await apiFetch("/api/invites").then((r) => r.json());
+    setInviteList(Array.isArray(list) ? list : []);
+  }
+
+  async function saveLanding(e: React.FormEvent) {
+    e.preventDefault();
+    setLandingMsg("");
+    const res = await apiFetch("/api/schools", {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: landingForm.name,
+        slug: landingForm.slug,
+        landing: {
+          enabled: landingForm.enabled,
+          headline: landingForm.headline,
+          subheadline: landingForm.subheadline,
+          about: landingForm.about,
+          subjects: landingForm.subjects.split(",").map((s) => s.trim()).filter(Boolean),
+          benefits: landingForm.benefits.split("\n").map((s) => s.trim()).filter(Boolean),
+          ctaText: landingForm.ctaText,
+          phone: landingForm.phone,
+          email: landingForm.email,
+          telegram: landingForm.telegram,
+          primaryColor: landingForm.primaryColor,
+          coverEmoji: landingForm.coverEmoji,
+        },
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setLandingMsg(data.error || "Ошибка сохранения");
+      return;
+    }
+    setSchoolMeta({ id: data.id, name: data.name, slug: data.slug });
+    setLandingMsg("Сохранено. Публичная страница: /s/" + data.slug);
+    load();
+  }
+
   const tabs = [
     { id: "overview" as const, label: "Сводка" },
     { id: "students" as const, label: "Заявки учеников" },

@@ -113,12 +113,10 @@ export async function POST(req: NextRequest) {
   } else if (action === "leave") {
     session.presence = session.presence.filter((p) => p.userId !== actor.id);
   } else if (action === "stroke") {
-    strokeId = body.clientId && String(body.clientId).startsWith("local-")
-      ? uid("str")
-      : body.clientId || uid("str");
-    // dedupe by clientId if already stored under same client id mapped
+    const rawClient = body.clientId != null ? String(body.clientId) : "";
+    strokeId = rawClient.startsWith("local-") || !rawClient ? uid("str") : rawClient;
     const stroke: BoardStroke & { tool?: string } = {
-      id: strokeId,
+      id: strokeId as string,
       userId: actor.id,
       userName: actor.name,
       color: body.color || "#2563eb",
